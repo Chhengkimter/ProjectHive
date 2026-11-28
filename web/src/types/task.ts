@@ -9,4 +9,5 @@ export interface Task {
   deadline: string
   status: TaskStatus | string
   assigned_to?: number | string
+  attachment_name?: string
 }

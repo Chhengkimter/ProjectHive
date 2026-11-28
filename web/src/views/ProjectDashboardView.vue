@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useProjectStore } from '../stores/projectStore'
+import { useModalLock } from '../utils/modalLock'
 import type { Project } from '../types/project'
 import projectIcon from '../assets/icons/project.png'
 import taskIcon from '../assets/icons/task.png'
@@ -9,12 +10,61 @@ import taskIcon from '../assets/icons/task.png'
 const projectStore = useProjectStore()
 const currentUser = ref({
   name: 'Kimter',
-  id: 1,
+  id: 1
 })
+
+const projectToDelete = ref<Project | null>(null)
+const isDeleting = ref(false)
+const deleteError = ref<string | null>(null)
+const isDeleteModalOpen = computed(() => projectToDelete.value !== null)
+
+useModalLock(isDeleteModalOpen, () => {
+  if (!isDeleting.value) {
+    projectToDelete.value = null
+  }
+})
+
+const myProjects = computed(() =>
+  projectStore.projects.filter((project) => {
+    if (String(project.created_by) === String(currentUser.value.id)) {
+      return true
+    }
+    return projectStore.memberships.some(
+      (m) =>
+        String(m.project_id) === String(project.id) &&
+        String(m.user_id) === String(currentUser.value.id) &&
+        m.status === 'accepted'
+    )
+  })
+)
 
 function getProjectRole(project: Project): string {
   if (project.role) return project.role
-  return project.created_by === currentUser.value.id ? 'Leader' : 'Member'
+  if (String(project.created_by) === String(currentUser.value.id)) return 'Leader'
+  const memberRecord = projectStore.memberships.find(
+    (m) =>
+      String(m.project_id) === String(project.id) &&
+      String(m.user_id) === String(currentUser.value.id) &&
+      m.status === 'accepted'
+  )
+  if (memberRecord && memberRecord.role.toLowerCase() === 'leader') {
+    return 'Leader'
+  }
+  return 'Member'
+}
+
+async function handleConfirmDeleteProject() {
+  if (!projectToDelete.value) return
+  isDeleting.value = true
+  deleteError.value = null
+  try {
+    await projectStore.deleteProject(projectToDelete.value.id)
+    projectToDelete.value = null
+  } catch (err) {
+    deleteError.value = err instanceof Error ? err.message : 'Failed to delete project'
+  } finally {
+    isDeleting.value = false
+  }
 }
 
 onMounted(() => {
@@ -24,11 +74,10 @@ onMounted(() => {
 
 <template>
   <div class="dashboard">
-
     <div class="header">
       <h1>Projects</h1>
       <RouterLink to="/projects/new" class="btn-create">
-        + Create New Project 
+        + Create New Project
       </RouterLink>
     </div>
 
@@ -40,11 +89,11 @@ onMounted(() => {
       <p>Opps! {{ projectStore.error }}</p>
     </div>
 
-    <div v-else-if="projectStore.projects.length === 0" class="state-empty">
+    <div v-else-if="myProjects.length === 0" class="state-empty">
       <div class="card">
         <h2>🌲 Welcome to ProjectHive, {{ currentUser.name }}!</h2>
         <p>
-          A little cozy workspace to manage group projects, divide tasks into milestones, 
+          A little cozy workspace to manage group projects, divide tasks into milestones,
           and collaborate smoothly with your team.
         </p>
 
@@ -62,11 +111,11 @@ onMounted(() => {
     </div>
 
     <div v-else class="project-list">
-      <div v-for="project in projectStore.projects" :key="project.id" class="project-card">
+      <div v-for="project in myProjects" :key="project.id" class="project-card">
         <div class="project-card-header">
           <h3>{{ project.name }}</h3>
-          <span 
-            class="role-badge" 
+          <span
+            class="role-badge"
             :class="getProjectRole(project).toLowerCase()"
           >
             {{ getProjectRole(project) }}
@@ -77,12 +126,79 @@ onMounted(() => {
 
         <div class="project-card-footer">
           <span class="timeline">{{ project.start_date }} - {{ project.end_date }}</span>
-          <RouterLink :to="`/projects/${project.id}`" class="view-link">
-            View
-          </RouterLink>
+          <div class="card-footer-actions">
+            <RouterLink :to="`/projects/${project.id}`" class="view-link">
+              View
+            </RouterLink>
+            <button
+              v-if="getProjectRole(project) === 'Leader'"
+              type="button"
+              class="btn-danger-xs"
+              @click="projectToDelete = project"
+            >
+              Delete
+            </button>
+          </div>
         </div>
       </div>
     </div>
-    
-  </div>    
+
+    <!-- Delete Project Confirmation Modal -->
+    <Teleport to="body">
+      <div
+        v-if="projectToDelete"
+        class="modal-overlay confirm-modal-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dashboard-delete-project-title"
+        @click.self="!isDeleting && (projectToDelete = null)"
+        @wheel.self.prevent
+        @touchmove.self.prevent
+      >
+        <div class="modal-card confirm-modal-card">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <h3 id="dashboard-delete-project-title">Delete Project?</h3>
+            </div>
+            <button
+              type="button"
+              class="modal-close-btn"
+              aria-label="Close confirmation pop-up"
+              :disabled="isDeleting"
+              @click="projectToDelete = null"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="modal-body">
+            <p class="confirm-modal-message">
+              Are you sure you want to delete "{{ projectToDelete.name }}"? All milestones,
+              tasks, and team memberships inside this project will also be permanently deleted.
+            </p>
+            <p v-if="deleteError" class="error-msg">{{ deleteError }}</p>
+          </div>
+
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn-secondary-outline btn-sm"
+              :disabled="isDeleting"
+              @click="projectToDelete = null"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              class="btn-reject btn-sm"
+              :disabled="isDeleting"
+              @click="handleConfirmDeleteProject"
+            >
+              {{ isDeleting ? 'Deleting...' : 'Delete Project' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </div>
 </template>

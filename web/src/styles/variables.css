@@ -20,19 +20,18 @@
   font-family: 'Nunito', 'Comfortaa', system-ui, -apple-system, sans-serif;
   color: var(--text-primary);
   background-color: var(--bg-cream);
-  font-size: 18px; 
+  font-size: 16px;
 }
 
 body {
   margin: 0;
   background-color: var(--bg-cream);
   background-image: radial-gradient(#eadbc8 1.5px, transparent 1.5px);
-  background-size: 24px 24px;
-  zoom: 1.35;
+  background-size: 20px 20px;
 }
 
 main {
-  max-width: 1350px;
+  max-width: 1200px;
   margin: 0 auto;
-  padding: 36px 32px;
+  padding: 28px 24px;
 }

@@ -57,17 +57,27 @@
     {
       "id": "3",
       "project_id": 3,
-      "name": "Database Systems Lab",
-      "description": "Relational database design and normalization group assignment. Relational database design and normalization group assignment.Relational database design and normalization group assignment.",
-      "scope": "Deliver ERD, SQL DDL schema, sample seed queries, and indexing report.",
-      "start_date": "2026-11-01",
-      "end_date": "2026-12-05",
+      "name": "Campus Mobile Guide",
+      "description": "Interactive campus map and study room finder app for freshmen.",
+      "scope": "Design UI wireframes, build interactive floor directory, and prepare final team pitch.",
+      "start_date": "2026-11-05",
+      "end_date": "2026-12-18",
       "created_by": 2
+    },
+    {
+      "id": "4",
+      "project_id": 4,
+      "name": "AI Study Assistant",
+      "description": "Flashcard generator and quiz practice web tool for midterm preparation.",
+      "scope": "Create question parser, flashcard deck UI, and group review session tracker.",
+      "start_date": "2026-11-12",
+      "end_date": "2026-12-22",
+      "created_by": 3
     },
     {
       "name": "Planner for planners",
       "description": "Planner saves you time and keep you stress free.",
-      "scope": "bla bla bla",
+      "scope": "Weekly planner layout, deadline reminders, and team task checklist.",
       "start_date": "2026-11-08",
       "end_date": "2026-11-27",
       "created_by": 1,
@@ -128,6 +138,59 @@
       "role": "member",
       "status": "pending",
       "joined_at": null
+    },
+    {
+      "id": "7",
+      "project_member_id": 7,
+      "project_id": 3,
+      "user_id": 2,
+      "role": "leader",
+      "status": "accepted",
+      "joined_at": "2026-11-05T09:00:00Z"
+    },
+    {
+      "id": "8",
+      "project_member_id": 8,
+      "project_id": 3,
+      "user_id": 1,
+      "role": "member",
+      "status": "accepted",
+      "joined_at": "2026-11-28T09:09:02.373Z"
+    },
+    {
+      "id": "9",
+      "project_member_id": 9,
+      "project_id": 4,
+      "user_id": 3,
+      "role": "leader",
+      "status": "accepted",
+      "joined_at": "2026-11-12T10:00:00Z"
+    },
+    {
+      "id": "10",
+      "project_member_id": 10,
+      "project_id": 4,
+      "user_id": 1,
+      "role": "member",
+      "status": "pending",
+      "joined_at": null
+    },
+    {
+      "id": "11",
+      "project_member_id": 11,
+      "project_id": "g1fROJQlx50",
+      "user_id": 1,
+      "role": "leader",
+      "status": "accepted",
+      "joined_at": "2026-11-08T09:00:00Z"
+    },
+    {
+      "project_id": 1,
+      "user_id": 4,
+      "role": "member",
+      "status": "pending",
+      "joined_at": null,
+      "id": "-pf9oRuJeV8"
     }
   ],
   "milestones": [
@@ -157,6 +220,14 @@
       "description": "Design entity relationships and write PostgreSQL DDL scripts.",
       "start_date": "2026-11-01",
       "end_date": "2026-11-15"
+    },
+    {
+      "project_id": 1,
+      "name": "rfsdfsdfsdf",
+      "description": "dfsdfsfsdfs",
+      "start_date": "2026-12-10",
+      "end_date": "2026-12-15",
+      "id": "WpY_Nb_RB9Y"
     }
   ],
   "tasks": [
@@ -175,7 +246,7 @@
       "task_id": 2,
       "milestone_id": 1,
       "title": "Setup Vue Router and Pinia Store",
-      "description": "Configure 4 routes including /projects/:id and connect to json-server.",
+      "description": "Configure routes including /projects/:id and connect to json-server.",
       "deadline": "2026-11-09",
       "status": "in progress",
       "assigned_to": 1
@@ -208,7 +279,17 @@
       "description": "Review all entities and remove transitive dependencies.",
       "deadline": "2026-11-12",
       "status": "in progress",
-      "assigned_to": 5
+      "assigned_to": 1,
+      "attachment_name": "44ae049ad758ab6a9a0cb9add05a2b45.jpg"
+    },
+    {
+      "milestone_id": 3,
+      "title": "bla bla bla",
+      "description": "jknkjsjnfnfsdnlksd",
+      "deadline": "2026-11-13",
+      "status": "pending",
+      "assigned_to": 2,
+      "id": "ipEh-SdgiAM"
     }
   ],
   "$schema": "./node_modules/json-server/schema.json"

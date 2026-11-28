@@ -1,23 +1,287 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { useProjectStore } from '../stores/projectStore'
 import { projectService } from '../services/projectService'
+import { getTodayDateString, isPastDate } from '../utils/date'
 import type { Milestone } from '../types/milestone'
 import type { Task } from '../types/task'
 import type { User } from '../types/user'
+import type { ProjectMember } from '../types/projectMember'
 
 const props = defineProps<{
   id: string
 }>()
 
+const router = useRouter()
 const projectStore = useProjectStore()
 
 const milestones = ref<Milestone[]>([])
 const tasks = ref<Task[]>([])
 const users = ref<User[]>([])
+const projectMembers = ref<ProjectMember[]>([])
 const isLoading = ref<boolean>(true)
 const errorMessage = ref<string | null>(null)
+
+const showTeamModal = ref(false)
+const showInviteModal = ref(false)
+const showMilestonePanel = ref(false)
+
+const inviteSearchQuery = ref('')
+const inviteError = ref('')
+const inviteSuccess = ref('')
+const teamActionNotice = ref('')
+const teamActionError = ref('')
+const invitingUserId = ref<string | null>(null)
+const processingMemberId = ref<string | null>(null)
+
+type ConfirmTarget =
+  | { kind: 'project' }
+  | { kind: 'milestone'; milestone: Milestone }
+  | { kind: 'task'; task: Task }
+  | { kind: 'member'; memberId: string; userId: string; name: string }
+
+const confirmTarget = ref<ConfirmTarget | null>(null)
+const isConfirmDeleting = ref(false)
+const confirmError = ref('')
+
+const todayDate = computed(() => getTodayDateString())
+
+const milestoneForm = reactive({
+  name: '',
+  description: '',
+  start_date: '',
+  end_date: ''
+})
+
+const milestoneErrors = reactive({
+  name: '',
+  start_date: '',
+  end_date: ''
+})
+
+const minMilestoneEndDate = computed(() => {
+  if (milestoneForm.start_date && milestoneForm.start_date > todayDate.value) {
+    return milestoneForm.start_date
+  }
+  return todayDate.value
+})
+
+const isCreatingMilestone = ref(false)
+
+const invitableUsers = computed(() => {
+  const existingIds = new Set(
+    projectMembers.value
+      .filter((m) => m.status === 'accepted' || m.status === 'pending')
+      .map((m) => String(m.user_id))
+  )
+  if (projectStore.currentProject?.created_by) {
+    existingIds.add(String(projectStore.currentProject.created_by))
+  }
+  return users.value.filter(
+    (u) => !existingIds.has(String(u.id)) && !existingIds.has(String(u.user_id))
+  )
+})
+
+const filteredInvitableUsers = computed(() => {
+  const query = inviteSearchQuery.value.trim().toLowerCase()
+  if (!query) {
+    return invitableUsers.value
+  }
+  return invitableUsers.value.filter(
+    (u) =>
+      u.name.toLowerCase().includes(query) ||
+      u.email.toLowerCase().includes(query)
+  )
+})
+
+interface DisplayMemberItem {
+  id: string
+  userId: string
+  name: string
+  email: string
+  role: string
+  status: string
+  canRemove: boolean
+}
+
+const acceptedTeamList = computed<DisplayMemberItem[]>(() => {
+  const list: DisplayMemberItem[] = projectMembers.value
+    .filter((m) => m.status === 'accepted')
+    .map((m) => {
+      const u = users.value.find(
+        (usr) =>
+          String(usr.id) === String(m.user_id) ||
+          String(usr.user_id) === String(m.user_id)
+      )
+      const isLeader =
+        m.role.toLowerCase() === 'leader' ||
+        String(m.user_id) === String(projectStore.currentProject?.created_by)
+      return {
+        id: String(m.id),
+        userId: String(m.user_id),
+        name: u ? u.name : `User #${m.user_id}`,
+        email: u ? u.email : '',
+        role: isLeader ? 'leader' : m.role,
+        status: 'accepted',
+        canRemove: !isLeader
+      }
+    })
+
+  const creatorId = projectStore.currentProject?.created_by
+  if (creatorId && !list.some((item) => item.userId === String(creatorId))) {
+    const creator = users.value.find(
+      (usr) =>
+        String(usr.id) === String(creatorId) ||
+        String(usr.user_id) === String(creatorId)
+    )
+    list.unshift({
+      id: `leader-${creatorId}`,
+      userId: String(creatorId),
+      name: creator ? creator.name : `User #${creatorId}`,
+      email: creator ? creator.email : '',
+      role: 'leader',
+      status: 'accepted',
+      canRemove: false
+    })
+  }
+
+  return list.sort((a, b) => {
+    const aLeader = a.role.toLowerCase() === 'leader' ? 0 : 1
+    const bLeader = b.role.toLowerCase() === 'leader' ? 0 : 1
+    return aLeader - bLeader
+  })
+})
+
+const outgoingInviteList = computed<DisplayMemberItem[]>(() => {
+  return projectMembers.value
+    .filter((m) => m.status === 'pending')
+    .map((m) => {
+      const u = users.value.find(
+        (usr) =>
+          String(usr.id) === String(m.user_id) ||
+          String(usr.user_id) === String(m.user_id)
+      )
+      return {
+        id: String(m.id),
+        userId: String(m.user_id),
+        name: u ? u.name : `User #${m.user_id}`,
+        email: u ? u.email : '',
+        role: m.role,
+        status: 'pending',
+        canRemove: true
+      }
+    })
+})
+
+const confirmDialogDetails = computed(() => {
+  if (!confirmTarget.value) return null
+  switch (confirmTarget.value.kind) {
+    case 'project':
+      return {
+        title: 'Delete Project?',
+        message: `Are you sure you want to delete "${projectStore.currentProject?.name ?? 'this project'}"? All milestones, tasks, and team memberships inside this project will also be permanently deleted.`,
+        confirmLabel: 'Delete Project'
+      }
+    case 'milestone':
+      return {
+        title: 'Delete Milestone?',
+        message: `Are you sure you want to delete milestone "${confirmTarget.value.milestone.name}"? Any tasks inside this milestone will also be deleted.`,
+        confirmLabel: 'Delete Milestone'
+      }
+    case 'task':
+      return {
+        title: 'Delete Task?',
+        message: `Are you sure you want to delete task "${confirmTarget.value.task.title}"?`,
+        confirmLabel: 'Delete Task'
+      }
+    case 'member':
+      return {
+        title: 'Remove Team Member?',
+        message: `Remove ${confirmTarget.value.name} from this project team? Any incomplete tasks assigned to them in this project will become unassigned.`,
+        confirmLabel: 'Remove Member'
+      }
+    default:
+      return null
+  }
+})
+
+function openTeamModal() {
+  showInviteModal.value = false
+  teamActionNotice.value = ''
+  teamActionError.value = ''
+  showTeamModal.value = true
+}
+
+function closeTeamModal() {
+  showTeamModal.value = false
+}
+
+function openInviteModal() {
+  showTeamModal.value = false
+  inviteSearchQuery.value = ''
+  inviteError.value = ''
+  inviteSuccess.value = ''
+  showInviteModal.value = true
+}
+
+function closeInviteModal() {
+  showInviteModal.value = false
+}
+
+function openConfirmDialog(target: ConfirmTarget) {
+  confirmError.value = ''
+  confirmTarget.value = target
+}
+
+function closeConfirmDialog() {
+  if (isConfirmDeleting.value) return
+  confirmTarget.value = null
+  confirmError.value = ''
+}
+
+const isAnyModalOpen = computed(
+  () => showTeamModal.value || showInviteModal.value || confirmTarget.value !== null
+)
+
+function setBackgroundLock(locked: boolean) {
+  const appEl = document.getElementById('app')
+  if (locked) {
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth
+    document.documentElement.classList.add('modal-open')
+    document.body.classList.add('modal-open')
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`
+    }
+    if (appEl) {
+      appEl.inert = true
+      appEl.setAttribute('aria-hidden', 'true')
+    }
+  } else {
+    document.documentElement.classList.remove('modal-open')
+    document.body.classList.remove('modal-open')
+    document.body.style.paddingRight = ''
+    if (appEl) {
+      appEl.inert = false
+      appEl.removeAttribute('aria-hidden')
+    }
+  }
+}
+
+watch(isAnyModalOpen, (open) => {
+  setBackgroundLock(open)
+})
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (confirmTarget.value) {
+      closeConfirmDialog()
+      return
+    }
+    if (showInviteModal.value) closeInviteModal()
+    if (showTeamModal.value) closeTeamModal()
+  }
+}
 
 async function loadProjectData() {
   isLoading.value = true
@@ -26,17 +290,20 @@ async function loadProjectData() {
   try {
     await projectStore.fetchProjectById(props.id)
 
-    const [fetchedMilestones, fetchedTasks, fetchedUsers] = await Promise.all([
+    const [fetchedMilestones, fetchedTasks, fetchedUsers, fetchedMembers] = await Promise.all([
       projectService.getMilestones(props.id),
       projectService.getTasks(),
-      projectService.getUsers()
+      projectService.getUsers(),
+      projectService.getProjectMembers(props.id)
     ])
 
     milestones.value = fetchedMilestones
     tasks.value = fetchedTasks
     users.value = fetchedUsers
+    projectMembers.value = fetchedMembers
   } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : `Failed to load project with ID ${props.id}`
+    errorMessage.value =
+      err instanceof Error ? err.message : `Failed to load project with ID ${props.id}`
   } finally {
     isLoading.value = false
   }
@@ -50,8 +317,13 @@ function getAssigneeName(userId?: number | string): string {
   return user ? user.name : `Member #${userId}`
 }
 
-function getTasksForMilestone(milestoneId: number | string): Task[] {
-  return tasks.value.filter((t) => String(t.milestone_id) === String(milestoneId))
+function getTasksForMilestone(milestone: Milestone): Task[] {
+  return tasks.value.filter(
+    (t) =>
+      String(t.milestone_id) === String(milestone.id) ||
+      (milestone.milestone_id !== undefined &&
+        String(t.milestone_id) === String(milestone.milestone_id))
+  )
 }
 
 function getStatusClass(status: string): string {
@@ -65,27 +337,235 @@ function getStatusClass(status: string): string {
   return 'status-pending'
 }
 
+async function handleInviteUser(user: User) {
+  inviteError.value = ''
+  inviteSuccess.value = ''
+
+  const targetUserId = String(user.user_id ?? user.id)
+  invitingUserId.value = targetUserId
+
+  try {
+    const numericProject = Number(props.id)
+    const numericUser = Number(targetUserId)
+    const created = await projectService.createProjectMember({
+      project_id: Number.isNaN(numericProject) ? props.id : numericProject,
+      user_id: Number.isNaN(numericUser) ? targetUserId : numericUser,
+      role: 'member',
+      status: 'pending',
+      joined_at: null
+    })
+    projectMembers.value.push(created)
+    inviteSuccess.value = `Invitation sent to ${user.name}!`
+  } catch (err) {
+    inviteError.value = err instanceof Error ? err.message : 'Failed to send invitation'
+  } finally {
+    invitingUserId.value = null
+  }
+}
+
+async function handleRevokeInvite(invite: DisplayMemberItem) {
+  inviteError.value = ''
+  inviteSuccess.value = ''
+  teamActionError.value = ''
+  teamActionNotice.value = ''
+  processingMemberId.value = invite.id
+
+  try {
+    await projectService.deleteProjectMember(invite.id)
+    projectMembers.value = projectMembers.value.filter((m) => String(m.id) !== invite.id)
+    const msg = `Revoked invitation for ${invite.name}.`
+    inviteSuccess.value = msg
+    teamActionNotice.value = msg
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to revoke invitation'
+    inviteError.value = msg
+    teamActionError.value = msg
+  } finally {
+    processingMemberId.value = null
+  }
+}
+
+function promptRemoveMember(member: DisplayMemberItem) {
+  if (!member.canRemove) return
+  openConfirmDialog({
+    kind: 'member',
+    memberId: member.id,
+    userId: member.userId,
+    name: member.name
+  })
+}
+
+async function executeConfirmDelete() {
+  if (!confirmTarget.value) return
+  isConfirmDeleting.value = true
+  confirmError.value = ''
+
+  const target = confirmTarget.value
+  try {
+    if (target.kind === 'project') {
+      await projectStore.deleteProject(props.id)
+      confirmTarget.value = null
+      router.push('/')
+      return
+    }
+
+    if (target.kind === 'milestone') {
+      const ms = target.milestone
+      await projectService.deleteMilestone(ms.id)
+      milestones.value = milestones.value.filter((m) => String(m.id) !== String(ms.id))
+      tasks.value = tasks.value.filter(
+        (t) =>
+          String(t.milestone_id) !== String(ms.id) &&
+          (ms.milestone_id === undefined || String(t.milestone_id) !== String(ms.milestone_id))
+      )
+      confirmTarget.value = null
+      return
+    }
+
+    if (target.kind === 'task') {
+      const t = target.task
+      await projectService.deleteTask(t.id)
+      tasks.value = tasks.value.filter((item) => String(item.id) !== String(t.id))
+      confirmTarget.value = null
+      return
+    }
+
+    if (target.kind === 'member') {
+      await projectService.deleteProjectMember(target.memberId)
+      projectMembers.value = projectMembers.value.filter(
+        (m) => String(m.id) !== target.memberId
+      )
+
+      const milestoneMatchIds = new Set<string>()
+      for (const m of milestones.value) {
+        milestoneMatchIds.add(String(m.id))
+        if (m.milestone_id !== undefined) {
+          milestoneMatchIds.add(String(m.milestone_id))
+        }
+      }
+
+      const memberProjectTasks = tasks.value.filter(
+        (t) =>
+          milestoneMatchIds.has(String(t.milestone_id)) &&
+          String(t.assigned_to) === target.userId &&
+          t.status.toLowerCase().trim() !== 'complete'
+      )
+      for (const t of memberProjectTasks) {
+        const updated = await projectService.updateTask(t.id, { assigned_to: '' })
+        const idx = tasks.value.findIndex((item) => String(item.id) === String(t.id))
+        if (idx !== -1) tasks.value[idx] = updated
+      }
+
+      const msg = `Removed ${target.name} from the project team.`
+      teamActionNotice.value = msg
+      inviteSuccess.value = msg
+      confirmTarget.value = null
+    }
+  } catch (err) {
+    confirmError.value = err instanceof Error ? err.message : 'Delete operation failed'
+  } finally {
+    isConfirmDeleting.value = false
+  }
+}
+
+function validateMilestone(): boolean {
+  let valid = true
+  milestoneErrors.name = ''
+  milestoneErrors.start_date = ''
+  milestoneErrors.end_date = ''
+
+  if (!milestoneForm.name.trim()) {
+    milestoneErrors.name = 'Milestone name is required'
+    valid = false
+  }
+
+  if (!milestoneForm.start_date) {
+    milestoneErrors.start_date = 'Start date is required'
+    valid = false
+  } else if (isPastDate(milestoneForm.start_date)) {
+    milestoneErrors.start_date = 'Start date cannot be set in the past'
+    valid = false
+  }
+
+  if (!milestoneForm.end_date) {
+    milestoneErrors.end_date = 'End date is required'
+    valid = false
+  } else if (isPastDate(milestoneForm.end_date)) {
+    milestoneErrors.end_date = 'End date cannot be set in the past'
+    valid = false
+  }
+
+  if (milestoneForm.start_date && milestoneForm.end_date && !milestoneErrors.end_date) {
+    if (milestoneForm.end_date < milestoneForm.start_date) {
+      milestoneErrors.end_date = 'End date cannot be earlier than start date'
+      valid = false
+    }
+  }
+
+  return valid
+}
+
+async function handleCreateMilestone() {
+  if (!validateMilestone()) return
+
+  isCreatingMilestone.value = true
+  try {
+    const numericProject = Number(props.id)
+    const created = await projectService.createMilestone({
+      project_id: Number.isNaN(numericProject) ? props.id : numericProject,
+      name: milestoneForm.name.trim(),
+      description: milestoneForm.description.trim(),
+      start_date: milestoneForm.start_date,
+      end_date: milestoneForm.end_date
+    })
+    milestones.value.push(created)
+    milestoneForm.name = ''
+    milestoneForm.description = ''
+    milestoneForm.start_date = ''
+    milestoneForm.end_date = ''
+    showMilestonePanel.value = false
+  } catch (err) {
+    milestoneErrors.name = err instanceof Error ? err.message : 'Failed to create milestone'
+  } finally {
+    isCreatingMilestone.value = false
+  }
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
   loadProjectData()
 })
 
-watch(() => props.id, () => {
-  loadProjectData()
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  setBackgroundLock(false)
 })
+
+watch(
+  () => props.id,
+  () => {
+    closeTeamModal()
+    closeInviteModal()
+    confirmTarget.value = null
+    loadProjectData()
+  }
+)
 </script>
 
 <template>
   <div class="project-detail-layout">
-
     <RouterLink to="/" class="back-link">
-      <span>Back to Dashboard</span>
+      <span>← Back to Dashboard</span>
     </RouterLink>
 
     <div v-if="isLoading" class="state-loading">
       <p>Loading project details...PLEASE WAIT PATIENTLY</p>
     </div>
 
-    <div v-else-if="errorMessage || !projectStore.currentProject" class="state-error detail-error-container">
+    <div
+      v-else-if="errorMessage || !projectStore.currentProject"
+      class="state-error detail-error-container"
+    >
       <h3>Oops! Project Not Found</h3>
       <p>{{ errorMessage || 'The project could not be found:(' }}</p>
       <RouterLink to="/" class="btn-secondary">
@@ -94,23 +574,40 @@ watch(() => props.id, () => {
     </div>
 
     <template v-else>
-
       <section class="project-summary-card">
         <div class="project-summary-top">
           <div class="project-info-block">
             <h1 class="project-detail-title">{{ projectStore.currentProject.name }}</h1>
             <div class="project-dates-badge">
-              <span>{{ projectStore.currentProject.start_date || 'N/A' }} – {{ projectStore.currentProject.end_date || 'N/A' }}</span>
+              <span>
+                {{ projectStore.currentProject.start_date || 'N/A' }} –
+                {{ projectStore.currentProject.end_date || 'N/A' }}
+              </span>
             </div>
             <p class="project-detail-desc">{{ projectStore.currentProject.description }}</p>
           </div>
 
           <div class="project-header-actions">
-            <button type="button" class="btn-secondary-outline">
+            <button
+              type="button"
+              class="btn-secondary-outline"
+              @click="openTeamModal"
+            >
               View Team
             </button>
-            <button type="button" class="btn-secondary-outline">
+            <button
+              type="button"
+              class="btn-secondary-outline"
+              @click="openInviteModal"
+            >
               Invite
+            </button>
+            <button
+              type="button"
+              class="btn-danger-outline"
+              @click="openConfirmDialog({ kind: 'project' })"
+            >
+              Delete Project
             </button>
           </div>
         </div>
@@ -124,17 +621,442 @@ watch(() => props.id, () => {
         </div>
       </section>
 
+      <!-- View Team Pop-up Modal -->
+      <Teleport to="body">
+        <div
+          v-if="showTeamModal"
+          class="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="team-modal-title"
+          @click.self="closeTeamModal"
+          @wheel.self.prevent
+          @touchmove.self.prevent
+        >
+          <div class="modal-card">
+            <div class="modal-header">
+              <div class="modal-title-group">
+                <h3 id="team-modal-title">👥 Project Team</h3>
+                <span class="modal-count-pill">{{ acceptedTeamList.length }}</span>
+              </div>
+              <button
+                type="button"
+                class="modal-close-btn"
+                aria-label="Close team pop-up"
+                @click="closeTeamModal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="modal-body">
+              <p v-if="teamActionError" class="error-msg">{{ teamActionError }}</p>
+              <p v-if="teamActionNotice" class="save-feedback">{{ teamActionNotice }}</p>
+
+              <div class="invite-section">
+                <div class="invite-section-label">
+                  <span>Team Members</span>
+                  <span class="modal-count-pill">{{ acceptedTeamList.length }}</span>
+                </div>
+
+                <div v-if="acceptedTeamList.length === 0" class="empty-tasks compact-empty">
+                  No members listed for this project yet.
+                </div>
+                <div v-else class="modal-member-list">
+                  <div v-for="member in acceptedTeamList" :key="member.id" class="team-member-item">
+                    <div class="modal-member-left">
+                      <span class="task-assignee-avatar">👤</span>
+                      <div class="team-member-info">
+                        <span class="team-member-name">{{ member.name }}</span>
+                        <span v-if="member.email" class="team-member-email">{{ member.email }}</span>
+                      </div>
+                    </div>
+                    <div class="member-row-actions">
+                      <span class="role-badge" :class="member.role.toLowerCase()">
+                        {{ member.role }}
+                      </span>
+                      <button
+                        v-if="member.canRemove"
+                        type="button"
+                        class="btn-danger-xs"
+                        :disabled="processingMemberId === member.id"
+                        @click="promptRemoveMember(member)"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <template v-if="outgoingInviteList.length > 0">
+                <hr class="modal-divider" />
+                <div class="invite-section">
+                  <div class="invite-section-label">
+                    <span>Outgoing Invites</span>
+                    <span class="modal-count-pill">{{ outgoingInviteList.length }}</span>
+                  </div>
+                  <div class="modal-member-list">
+                    <div
+                      v-for="invite in outgoingInviteList"
+                      :key="invite.id"
+                      class="team-member-item"
+                    >
+                      <div class="modal-member-left">
+                        <span class="task-assignee-avatar">✉️</span>
+                        <div class="team-member-info">
+                          <span class="team-member-name">{{ invite.name }}</span>
+                          <span v-if="invite.email" class="team-member-email">{{ invite.email }}</span>
+                        </div>
+                      </div>
+                      <div class="member-row-actions">
+                        <span class="role-badge pending">Pending</span>
+                        <button
+                          type="button"
+                          class="btn-danger-xs"
+                          :disabled="processingMemberId === invite.id"
+                          @click="handleRevokeInvite(invite)"
+                        >
+                          {{ processingMemberId === invite.id ? 'Revoking...' : 'Revoke' }}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn-secondary-outline btn-sm" @click="closeTeamModal">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
+
+      <!-- Invite Team Member Pop-up Modal -->
+      <Teleport to="body">
+        <div
+          v-if="showInviteModal"
+          class="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="invite-modal-title"
+          @click.self="closeInviteModal"
+          @wheel.self.prevent
+          @touchmove.self.prevent
+        >
+          <div class="modal-card invite-modal-card">
+            <div class="modal-header">
+              <div class="modal-title-group">
+                <h3 id="invite-modal-title">✉️ Invite to Project</h3>
+              </div>
+              <button
+                type="button"
+                class="modal-close-btn"
+                aria-label="Close invite pop-up"
+                @click="closeInviteModal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="modal-body invite-modal-body">
+              <!-- Top Section: Existing Members -->
+              <div class="invite-section">
+                <div class="invite-section-label">
+                  <span>Existing Members</span>
+                  <span class="modal-count-pill">{{ acceptedTeamList.length }}</span>
+                </div>
+
+                <div v-if="acceptedTeamList.length === 0" class="empty-tasks compact-empty">
+                  No members in this project yet.
+                </div>
+                <div v-else class="modal-member-list compact-member-list">
+                  <div v-for="member in acceptedTeamList" :key="member.id" class="team-member-item">
+                    <div class="modal-member-left">
+                      <span class="task-assignee-avatar">👤</span>
+                      <div class="team-member-info">
+                        <span class="team-member-name">{{ member.name }}</span>
+                        <span v-if="member.email" class="team-member-email">{{ member.email }}</span>
+                      </div>
+                    </div>
+                    <div class="member-row-actions">
+                      <span class="role-badge" :class="member.role.toLowerCase()">
+                        {{ member.role }}
+                      </span>
+                      <button
+                        v-if="member.canRemove"
+                        type="button"
+                        class="btn-danger-xs"
+                        @click="promptRemoveMember(member)"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Middle Section: Outgoing Pending Invitations -->
+              <div class="invite-section">
+                <div class="invite-section-label">
+                  <span>Outgoing Invites</span>
+                  <span class="modal-count-pill">{{ outgoingInviteList.length }}</span>
+                </div>
+
+                <div v-if="outgoingInviteList.length === 0" class="empty-tasks compact-empty">
+                  No pending outgoing invitations.
+                </div>
+                <div v-else class="modal-member-list compact-member-list">
+                  <div
+                    v-for="invite in outgoingInviteList"
+                    :key="invite.id"
+                    class="team-member-item"
+                  >
+                    <div class="modal-member-left">
+                      <span class="task-assignee-avatar">✉️</span>
+                      <div class="team-member-info">
+                        <span class="team-member-name">{{ invite.name }}</span>
+                        <span v-if="invite.email" class="team-member-email">{{ invite.email }}</span>
+                      </div>
+                    </div>
+                    <div class="member-row-actions">
+                      <span class="role-badge pending">Pending</span>
+                      <button
+                        type="button"
+                        class="btn-danger-xs"
+                        :disabled="processingMemberId === invite.id"
+                        @click="handleRevokeInvite(invite)"
+                      >
+                        {{ processingMemberId === invite.id ? 'Revoking...' : 'Revoke' }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <hr class="modal-divider" />
+
+              <!-- Bottom Section: Search Bar & Add More People -->
+              <div class="invite-section">
+                <label for="invite-user-search" class="invite-section-label">
+                  Add More People
+                </label>
+
+                <div class="invite-search-box">
+                  <span class="invite-search-icon" aria-hidden="true">🔍</span>
+                  <input
+                    id="invite-user-search"
+                    v-model="inviteSearchQuery"
+                    type="text"
+                    placeholder="Search users by name or email..."
+                    autocomplete="off"
+                  />
+                  <button
+                    v-if="inviteSearchQuery"
+                    type="button"
+                    class="invite-search-clear"
+                    aria-label="Clear search"
+                    @click="inviteSearchQuery = ''"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <p v-if="inviteError" class="error-msg">{{ inviteError }}</p>
+                <p v-if="inviteSuccess" class="save-feedback">{{ inviteSuccess }}</p>
+
+                <div v-if="invitableUsers.length === 0" class="empty-tasks compact-empty">
+                  All registered users are already members or have pending invitations.
+                </div>
+                <div
+                  v-else-if="filteredInvitableUsers.length === 0"
+                  class="empty-tasks compact-empty"
+                >
+                  No users found matching "{{ inviteSearchQuery.trim() }}".
+                </div>
+                <div v-else class="invite-user-results">
+                  <div
+                    v-for="u in filteredInvitableUsers"
+                    :key="u.id"
+                    class="invite-user-row"
+                  >
+                    <div class="modal-member-left">
+                      <span class="task-assignee-avatar">👤</span>
+                      <div class="team-member-info">
+                        <span class="team-member-name">{{ u.name }}</span>
+                        <span class="team-member-email">{{ u.email }}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-primary btn-xs"
+                      :disabled="invitingUserId !== null"
+                      @click="handleInviteUser(u)"
+                    >
+                      {{
+                        invitingUserId === String(u.user_id ?? u.id)
+                          ? 'Sending...'
+                          : '+ Invite'
+                      }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="modal-footer">
+              <button type="button" class="btn-secondary-outline btn-sm" @click="closeInviteModal">
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
+
+      <!-- Delete / Remove Confirmation Pop-up Modal -->
+      <Teleport to="body">
+        <div
+          v-if="confirmTarget && confirmDialogDetails"
+          class="modal-overlay confirm-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-modal-title"
+          @click.self="closeConfirmDialog"
+          @wheel.self.prevent
+          @touchmove.self.prevent
+        >
+          <div class="modal-card confirm-modal-card">
+            <div class="modal-header">
+              <div class="modal-title-group">
+                <h3 id="confirm-modal-title">{{ confirmDialogDetails.title }}</h3>
+              </div>
+              <button
+                type="button"
+                class="modal-close-btn"
+                aria-label="Close confirmation pop-up"
+                :disabled="isConfirmDeleting"
+                @click="closeConfirmDialog"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="modal-body">
+              <p class="confirm-modal-message">{{ confirmDialogDetails.message }}</p>
+              <p v-if="confirmError" class="error-msg">{{ confirmError }}</p>
+            </div>
+
+            <div class="modal-footer">
+              <button
+                type="button"
+                class="btn-secondary-outline btn-sm"
+                :disabled="isConfirmDeleting"
+                @click="closeConfirmDialog"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn-reject btn-sm"
+                :disabled="isConfirmDeleting"
+                @click="executeConfirmDelete"
+              >
+                {{ isConfirmDeleting ? 'Processing...' : confirmDialogDetails.confirmLabel }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
+
       <section class="milestones-container">
         <div class="milestones-header-bar">
           <h2 class="milestones-section-title">Milestone</h2>
-          <button type="button" class="btn-primary btn-sm">
-            + Add Milestone
+          <button
+            type="button"
+            class="btn-primary btn-sm"
+            @click="showMilestonePanel = !showMilestonePanel"
+          >
+            {{ showMilestonePanel ? 'Cancel' : '+ Add Milestone' }}
           </button>
+        </div>
+
+        <div v-if="showMilestonePanel" class="detail-panel-card">
+          <div class="detail-panel-header">
+            <h3>Create Milestone</h3>
+          </div>
+          <form @submit.prevent="handleCreateMilestone" novalidate>
+            <div class="form-group" :class="{ 'has-error': milestoneErrors.name }">
+              <label for="ms-name">Milestone Name <span class="required">*</span></label>
+              <input
+                id="ms-name"
+                v-model="milestoneForm.name"
+                type="text"
+                placeholder="e.g. Phase 1: Research & Wireframes"
+              />
+              <span v-if="milestoneErrors.name" class="error-msg">
+                {{ milestoneErrors.name }}
+              </span>
+            </div>
+
+            <div class="form-group">
+              <label for="ms-desc">Description</label>
+              <textarea
+                id="ms-desc"
+                v-model="milestoneForm.description"
+                rows="2"
+                placeholder="Main goals for this stage..."
+              ></textarea>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group" :class="{ 'has-error': milestoneErrors.start_date }">
+                <label for="ms-start">Start Date <span class="required">*</span></label>
+                <input
+                  id="ms-start"
+                  v-model="milestoneForm.start_date"
+                  type="date"
+                  :min="todayDate"
+                />
+                <span v-if="milestoneErrors.start_date" class="error-msg">
+                  {{ milestoneErrors.start_date }}
+                </span>
+              </div>
+
+              <div class="form-group" :class="{ 'has-error': milestoneErrors.end_date }">
+                <label for="ms-end">End Date <span class="required">*</span></label>
+                <input
+                  id="ms-end"
+                  v-model="milestoneForm.end_date"
+                  type="date"
+                  :min="minMilestoneEndDate"
+                />
+                <span v-if="milestoneErrors.end_date" class="error-msg">
+                  {{ milestoneErrors.end_date }}
+                </span>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="button" class="btn-cancel" @click="showMilestonePanel = false">
+                Cancel
+              </button>
+              <button type="submit" class="btn-primary btn-sm" :disabled="isCreatingMilestone">
+                {{ isCreatingMilestone ? 'Saving...' : 'Save Milestone' }}
+              </button>
+            </div>
+          </form>
         </div>
 
         <div v-if="milestones.length === 0" class="empty-box">
           <p>No milestones created for this project yet.</p>
-          <button type="button" class="btn-secondary btn-sm">
+          <button
+            type="button"
+            class="btn-secondary btn-sm"
+            @click="showMilestonePanel = true"
+          >
             Create First Milestone
           </button>
         </div>
@@ -151,26 +1073,40 @@ watch(() => props.id, () => {
               </p>
             </div>
 
-            <button type="button" class="btn-secondary btn-sm">
-              + Add Task
-            </button>
+            <div class="milestone-actions">
+              <RouterLink
+                :to="`/projects/${props.id}/tasks/new?milestoneId=${milestone.id}`"
+                class="btn-secondary btn-sm"
+              >
+                + Add Task
+              </RouterLink>
+              <button
+                type="button"
+                class="btn-danger-outline btn-sm"
+                @click="openConfirmDialog({ kind: 'milestone', milestone })"
+              >
+                Delete
+              </button>
+            </div>
           </div>
 
           <div class="task-table-wrapper">
-            <table v-if="getTasksForMilestone(milestone.id).length > 0" class="task-table">
+            <table v-if="getTasksForMilestone(milestone).length > 0" class="task-table">
               <thead>
                 <tr>
                   <th>Task Name</th>
                   <th>Assigned Member</th>
-                  <th>Dateline</th>
+                  <th>Deadline</th>
                   <th>Status</th>
+                  <th class="task-action-col">Action</th>
                 </tr>
               </thead>
               <tbody>
-                <tr
-                  v-for="task in getTasksForMilestone(milestone.id)" :key="task.id">
+                <tr v-for="task in getTasksForMilestone(milestone)" :key="task.id">
                   <td class="task-title-cell">
-                    {{ task.title }}
+                    <RouterLink :to="`/tasks/${task.id}`" class="task-row-link">
+                      {{ task.title }}
+                    </RouterLink>
                     <span v-if="task.description" class="task-desc-subtext">
                       {{ task.description }}
                     </span>
@@ -188,6 +1124,15 @@ watch(() => props.id, () => {
                     <span class="status-pill" :class="getStatusClass(task.status)">
                       {{ task.status }}
                     </span>
+                  </td>
+                  <td class="task-action-cell">
+                    <button
+                      type="button"
+                      class="btn-danger-xs"
+                      @click="openConfirmDialog({ kind: 'task', task })"
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
               </tbody>

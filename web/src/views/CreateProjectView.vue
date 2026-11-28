@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useProjectStore } from '../stores/projectStore'
+import { getTodayDateString, isPastDate } from '../utils/date'
 
 const router = useRouter()
 const projectStore = useProjectStore()
+const todayDate = computed(() => getTodayDateString())
 
 const currentUser = ref({
   name: 'Kimter',
@@ -30,6 +32,13 @@ const errors = reactive({
 
 const isSubmitting = ref(false)
 const submitError = ref<string | null>(null)
+
+const minEndDate = computed(() => {
+  if (form.start_date && form.start_date > todayDate.value) {
+    return form.start_date
+  }
+  return todayDate.value
+})
 
 function validateForm(): boolean {
   let isValid = true
@@ -58,10 +67,24 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  if (form.start_date && form.end_date) {
-    const start = new Date(form.start_date)
-    const end = new Date(form.end_date)
-    if (end < start) {
+  if (!form.start_date) {
+    errors.start_date = 'Start date is required'
+    isValid = false
+  } else if (isPastDate(form.start_date)) {
+    errors.start_date = 'Start date cannot be set in the past'
+    isValid = false
+  }
+
+  if (!form.end_date) {
+    errors.end_date = 'End date is required'
+    isValid = false
+  } else if (isPastDate(form.end_date)) {
+    errors.end_date = 'End date cannot be set in the past'
+    isValid = false
+  }
+
+  if (form.start_date && form.end_date && !errors.end_date) {
+    if (form.end_date < form.start_date) {
       errors.end_date = 'End date cannot be earlier than start date'
       isValid = false
     }
@@ -149,6 +172,7 @@ async function handleSubmit() {
               id="start_date"
               v-model="form.start_date"
               type="date"
+              :min="todayDate"
             />
             <span v-if="errors.start_date" class="error-msg">{{ errors.start_date }}</span>
           </div>
@@ -158,6 +182,7 @@ async function handleSubmit() {
               id="end_date"
               v-model="form.end_date"
               type="date"
+              :min="minEndDate"
             />
             <span v-if="errors.end_date" class="error-msg">{{ errors.end_date }}</span>
           </div>

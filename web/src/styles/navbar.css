@@ -78,8 +78,16 @@
   background-color: #442a1b;
   border: 2px solid #7a4e32;
   padding: 8px 16px;
-  border-radius: 10px; 
+  border-radius: 10px;
   color: #fce8cc;
+  text-decoration: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.user-badge:hover,
+.user-badge.active {
+  background-color: #5c3a26;
+  border-color: var(--honey-gold);
 }
 
 .user-badge strong {

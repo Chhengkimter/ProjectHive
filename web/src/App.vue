@@ -8,12 +8,18 @@ import invitationIcon from './assets/icons/invitation.png'
 const appTitle = ref('ProjectHive')
 const currentUser = ref({
   name: 'Kimter',
-  id: 'p20240007',
+  id: 'p20240007'
 })
 
 const route = useRoute()
-const isProjectsActive = computed(() => route.path === '/' || route.path.startsWith('/projects'))
-const isTasksActive = computed(() => route.path === '/my-tasks')
+const isProjectsActive = computed(
+  () => route.path === '/' || route.path.startsWith('/projects')
+)
+const isTasksActive = computed(
+  () => route.path === '/my-tasks' || route.path.startsWith('/tasks')
+)
+const isInvitationsActive = computed(() => route.path.startsWith('/invitations'))
+const isSettingsActive = computed(() => route.path === '/settings')
 </script>
 
 <template>
@@ -32,17 +38,17 @@ const isTasksActive = computed(() => route.path === '/my-tasks')
           <img :src="taskIcon" alt="My Tasks" class="nav-icon" />
           <span>My Tasks</span>
         </RouterLink>
-        <a href="#invitations">
+        <RouterLink to="/invitations" :class="{ active: isInvitationsActive }">
           <img :src="invitationIcon" alt="Invitations" class="nav-icon" />
           <span>Invitations</span>
-        </a>
+        </RouterLink>
       </nav>
     </div>
 
-    <div class="user-badge">
-      <span>🍃</span>
+    <RouterLink to="/settings" class="user-badge" :class="{ active: isSettingsActive }">
+      <span>👤</span>
       <span>Logged in: <strong>{{ currentUser.name }}</strong></span>
-    </div>
+    </RouterLink>
   </header>
 
   <main>
