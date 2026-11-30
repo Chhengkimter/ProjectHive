@@ -47,15 +47,16 @@ I put the project list and the loading/error flags inside the Pinia store becaus
 ## M2: Backend API (Week 7)
 
 ### Checklist
-- [ ] API contract (Appendix B) and ERD in `docs/`
-- [ ] NestJS API with one module per resource (controller, service, DTOs)
-- [ ] Prisma schema, migrations and a seed script; PostgreSQL runs in Docker
-- [ ] CRUD endpoints for at least 3 entities, with server-side validation
-- [ ] Correct status codes (200, 201, 204, 400, 404) and consistent error JSON
+- [x] API contract (Appendix B) and ERD in `docs/`
+- [x] NestJS API with one module per resource (controller, service, DTOs)
+- [x] Prisma schema, migrations and a seed script; PostgreSQL runs in Docker
+- [x] CRUD endpoints for at least 3 entities, with server-side validation
+- [x] Correct status codes (200, 201, 204, 400, 404) and consistent error JSON
 
 ### Explain your design
 **Why did you choose this relation (1-N or N-N) between two of your entities?**
-*(To be completed during M2 submission)*
+
+I chose a many-to-many (N-N) relationship between `User` and `Project`, modeled through an explicit `ProjectMember` join table (`User` 1-N `ProjectMember` and `Project` 1-N `ProjectMember`) with a unique constraint on `(projectId, userId)`. A student can work on multiple group projects in the same semester, and each project has multiple students, so a simple 1-N foreign key would not work. I used an explicit join table instead of an implicit one because the membership itself needs extra fields: `role` (`leader` or `member`, since the same user can lead one project while being a regular member in another), `status` (`pending`, `accepted`, or `rejected` for invitations), and `joinedAt`.
 
 ---
 

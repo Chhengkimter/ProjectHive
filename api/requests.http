@@ -1,0 +1,141 @@
+@api = http://localhost:3000
+
+### List projects (200)
+GET {{api}}/projects
+
+### Get one project (200)
+GET {{api}}/projects/1
+
+### Get missing project (404)
+GET {{api}}/projects/9999
+
+### Get project with non-numeric ID (400)
+GET {{api}}/projects/abc
+
+### Create project (201)
+POST {{api}}/projects
+Content-Type: application/json
+
+{
+  "name": "Mobile Study Planner",
+  "description": "Simple semester schedule tracker for ITC students.",
+  "scope": "MVP with task reminders and exam countdown.",
+  "startDate": "2026-11-15T00:00:00.000Z",
+  "endDate": "2026-12-25T00:00:00.000Z",
+  "createdById": 1
+}
+
+### Create project with invalid fields and extra property (400)
+POST {{api}}/projects
+Content-Type: application/json
+
+{
+  "name": "Hi",
+  "startDate": "2026-12-25T00:00:00.000Z",
+  "endDate": "2026-11-15T00:00:00.000Z",
+  "createdById": 1,
+  "unknownField": "nope"
+}
+
+### Update project (200)
+PATCH {{api}}/projects/3
+Content-Type: application/json
+
+{
+  "name": "Mobile Study Planner v2"
+}
+
+### Delete project (204)
+DELETE {{api}}/projects/3
+
+### List milestones by project (200)
+GET {{api}}/milestones?projectId=1
+
+### Get one milestone (200)
+GET {{api}}/milestones/1
+
+### Create milestone (201)
+POST {{api}}/milestones
+Content-Type: application/json
+
+{
+  "projectId": 1,
+  "name": "M3: Auth & Integration",
+  "description": "Connect Vue frontend to NestJS API with JWT auth.",
+  "startDate": "2026-12-03T00:00:00.000Z",
+  "endDate": "2026-12-14T00:00:00.000Z"
+}
+
+### Update milestone (200)
+PATCH {{api}}/milestones/4
+Content-Type: application/json
+
+{
+  "name": "M3: Integrated App"
+}
+
+### Delete milestone (204)
+DELETE {{api}}/milestones/4
+
+### List tasks with filters (200)
+GET {{api}}/tasks?milestoneId=1&status=in_progress
+
+### Get one task (200)
+GET {{api}}/tasks/1
+
+### Create task (201)
+POST {{api}}/tasks
+Content-Type: application/json
+
+{
+  "milestoneId": 2,
+  "assignedToId": 2,
+  "title": "Smoke-test all API status codes",
+  "description": "Verify 200, 201, 204, 400, 404, and 409 responses.",
+  "deadline": "2026-12-01T17:00:00.000Z",
+  "status": "pending"
+}
+
+### Update task (200)
+PATCH {{api}}/tasks/6
+Content-Type: application/json
+
+{
+  "status": "complete"
+}
+
+### Delete task (204)
+DELETE {{api}}/tasks/6
+
+### List users (200)
+GET {{api}}/users
+
+### Create duplicate email user (409)
+POST {{api}}/users
+Content-Type: application/json
+
+{
+  "name": "Duplicate Kimter",
+  "email": "kimter@itc.edu.kh",
+  "password": "Password123!"
+}
+
+### List project members (200)
+GET {{api}}/project-members?projectId=1
+
+### Invite duplicate project member (409)
+POST {{api}}/project-members
+Content-Type: application/json
+
+{
+  "projectId": 1,
+  "userId": 2
+}
+
+### Accept invitation (200)
+PATCH {{api}}/project-members/3
+Content-Type: application/json
+
+{
+  "status": "accepted"
+}

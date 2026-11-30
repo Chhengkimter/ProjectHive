@@ -1,0 +1,94 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MemberRole {
+  leader
+  member
+}
+
+enum InvitationStatus {
+  pending
+  accepted
+  rejected
+}
+
+enum TaskStatus {
+  pending
+  in_progress
+  complete
+}
+
+model User {
+  id              Int             @id @default(autoincrement())
+  name            String          @db.VarChar(100)
+  email           String          @unique
+  password        String
+  isAdmin         Boolean         @default(false)
+  createdProjects Project[]       @relation("ProjectCreator")
+  memberships     ProjectMember[]
+  assignedTasks   Task[]          @relation("TaskAssignee")
+}
+
+model Project {
+  id          Int             @id @default(autoincrement())
+  name        String          @db.VarChar(150)
+  description String          @default("")
+  scope       String          @default("")
+  startDate   DateTime
+  endDate     DateTime
+  createdById Int
+  createdBy   User            @relation("ProjectCreator", fields: [createdById], references: [id])
+  members     ProjectMember[]
+  milestones  Milestone[]
+
+  @@index([createdById])
+}
+
+model ProjectMember {
+  id        Int              @id @default(autoincrement())
+  projectId Int
+  userId    Int
+  role      MemberRole       @default(member)
+  status    InvitationStatus @default(pending)
+  joinedAt  DateTime?
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+model Milestone {
+  id          Int      @id @default(autoincrement())
+  projectId   Int
+  name        String   @db.VarChar(150)
+  description String   @default("")
+  startDate   DateTime
+  endDate     DateTime
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+
+  @@index([projectId])
+}
+
+model Task {
+  id           Int        @id @default(autoincrement())
+  milestoneId  Int
+  assignedToId Int?
+  title        String     @db.VarChar(150)
+  description  String     @default("")
+  deadline     DateTime
+  status       TaskStatus @default(pending)
+  milestone    Milestone  @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  assignedTo   User?      @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([milestoneId])
+  @@index([assignedToId])
+}
