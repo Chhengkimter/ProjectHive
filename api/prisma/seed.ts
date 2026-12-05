@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import bcrypt from 'bcryptjs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 
@@ -11,11 +12,13 @@ async function main() {
     'TRUNCATE TABLE "Task", "Milestone", "ProjectMember", "Project", "User" RESTART IDENTITY CASCADE',
   );
 
+  const defaultPasswordHash = await bcrypt.hash('Password123!', 10);
+
   const kimter = await prisma.user.create({
     data: {
       name: 'Kimter Chheng',
       email: 'kimter@itc.edu.kh',
-      password: 'Password123!',
+      password: defaultPasswordHash,
       isAdmin: false,
     },
   });
@@ -24,7 +27,7 @@ async function main() {
     data: {
       name: 'Alice Sok',
       email: 'alice@itc.edu.kh',
-      password: 'Password123!',
+      password: defaultPasswordHash,
       isAdmin: false,
     },
   });
@@ -33,7 +36,7 @@ async function main() {
     data: {
       name: 'Bob Chan',
       email: 'bob@itc.edu.kh',
-      password: 'Password123!',
+      password: defaultPasswordHash,
       isAdmin: false,
     },
   });
@@ -42,7 +45,7 @@ async function main() {
     data: {
       name: 'Dara Vann',
       email: 'dara@itc.edu.kh',
-      password: 'Password123!',
+      password: defaultPasswordHash,
       isAdmin: false,
     },
   });

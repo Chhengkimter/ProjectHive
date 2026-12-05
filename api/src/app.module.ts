@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { AuthModule } from './auth/auth.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { MilestonesModule } from './milestones/milestones.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
@@ -9,6 +10,7 @@ import { ProjectMembersModule } from './project-members/project-members.module.j
 @Module({
   imports: [
     PrismaModule,
+    AuthModule,
     ProjectsModule,
     MilestonesModule,
     TasksModule,
