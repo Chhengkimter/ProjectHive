@@ -1,19 +1,36 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { RequestUser } from '../auth/auth.types.js';
+import { ProjectAccessService } from '../auth/project-access.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateProjectDto } from './dto/create-project.dto.js';
 import { UpdateProjectDto } from './dto/update-project.dto.js';
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectAccess: ProjectAccessService,
+  ) {}
 
-  findAll() {
+  async findAll(user: RequestUser) {
+    if (user.isAdmin) {
+      return this.prisma.project.findMany({ orderBy: { id: 'asc' } });
+    }
+
     return this.prisma.project.findMany({
+      where: {
+        members: {
+          some: {
+            userId: user.id,
+            status: 'accepted',
+          },
+        },
+      },
       orderBy: { id: 'asc' },
     });
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, user: RequestUser) {
     const project = await this.prisma.project.findUnique({
       where: { id },
       include: {
@@ -24,21 +41,16 @@ export class ProjectsService {
     if (!project) {
       throw new NotFoundException(`Project ${id} not found`);
     }
+
+    await this.projectAccess.assertCanViewProject(id, user);
     return project;
   }
 
-  async create(dto: CreateProjectDto) {
+  async create(dto: CreateProjectDto, user: RequestUser) {
     const startDate = new Date(dto.startDate);
     const endDate = new Date(dto.endDate);
     if (endDate < startDate) {
       throw new BadRequestException('endDate must be on or after startDate');
-    }
-
-    const creator = await this.prisma.user.findUnique({
-      where: { id: dto.createdById },
-    });
-    if (!creator) {
-      throw new NotFoundException(`User ${dto.createdById} not found`);
     }
 
     return this.prisma.project.create({
@@ -48,15 +60,18 @@ export class ProjectsService {
         scope: dto.scope ?? '',
         startDate,
         endDate,
-        createdById: dto.createdById,
+        createdById: user.id,
         members: {
           create: {
-            userId: dto.createdById,
+            userId: user.id,
             role: 'leader',
             status: 'accepted',
             joinedAt: new Date(),
           },
         },
+      },
+      include: {
+        members: true,
       },
     });
   }

@@ -1,23 +1,75 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { RequestUser } from '../auth/auth.types.js';
+import { ProjectAccessService } from '../auth/project-access.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateProjectMemberDto } from './dto/create-project-member.dto.js';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto.js';
 
 @Injectable()
 export class ProjectMembersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectAccess: ProjectAccessService,
+  ) {}
 
-  findAll(projectId?: number, userId?: number) {
+  async findAll(user: RequestUser, projectId?: number, userId?: number) {
+    if (projectId !== undefined) {
+      await this.projectAccess.assertCanViewProject(projectId, user);
+      return this.prisma.projectMember.findMany({
+        where: { projectId, userId },
+        orderBy: { id: 'asc' },
+      });
+    }
+
+    if (user.isAdmin) {
+      return this.prisma.projectMember.findMany({
+        where: { userId },
+        orderBy: { id: 'asc' },
+      });
+    }
+
+    const acceptedProjectIds = await this.projectAccess.getAcceptedProjectIds(
+      user.id,
+    );
+
     return this.prisma.projectMember.findMany({
       where: {
-        projectId,
-        userId,
+        AND: [
+          userId !== undefined ? { userId } : {},
+          {
+            OR: [
+              { userId: user.id },
+              { projectId: { in: acceptedProjectIds } },
+            ],
+          },
+        ],
       },
       orderBy: { id: 'asc' },
     });
   }
 
-  async create(dto: CreateProjectMemberDto) {
+  async findOne(id: number, user: RequestUser) {
+    const member = await this.prisma.projectMember.findUnique({
+      where: { id },
+    });
+    if (!member) {
+      throw new NotFoundException(`ProjectMember ${id} not found`);
+    }
+
+    if (member.userId !== user.id) {
+      await this.projectAccess.assertMember(member.projectId, user);
+    }
+
+    return member;
+  }
+
+  async create(dto: CreateProjectMemberDto, user: RequestUser) {
     const project = await this.prisma.project.findUnique({
       where: { id: dto.projectId },
     });
@@ -25,10 +77,12 @@ export class ProjectMembersService {
       throw new NotFoundException(`Project ${dto.projectId} not found`);
     }
 
-    const user = await this.prisma.user.findUnique({
+    await this.projectAccess.assertLeader(dto.projectId, user);
+
+    const targetUser = await this.prisma.user.findUnique({
       where: { id: dto.userId },
     });
-    if (!user) {
+    if (!targetUser) {
       throw new NotFoundException(`User ${dto.userId} not found`);
     }
 
@@ -41,7 +95,9 @@ export class ProjectMembersService {
       },
     });
     if (existing) {
-      throw new ConflictException(`User ${dto.userId} is already in project ${dto.projectId}`);
+      throw new ConflictException(
+        `User ${dto.userId} is already in project ${dto.projectId}`,
+      );
     }
 
     return this.prisma.projectMember.create({
@@ -54,14 +110,41 @@ export class ProjectMembersService {
     });
   }
 
-  async update(id: number, dto: UpdateProjectMemberDto) {
+  async update(id: number, dto: UpdateProjectMemberDto, user: RequestUser) {
     const existing = await this.prisma.projectMember.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`ProjectMember ${id} not found`);
     }
 
+    const isSelf = existing.userId === user.id;
+    const isLeader = await this.projectAccess.isLeader(existing.projectId, user);
+
+    if (dto.status !== undefined && !isSelf && !user.isAdmin) {
+      throw new ForbiddenException(
+        'Only the invited user can accept or reject their invitation',
+      );
+    }
+
+    if (dto.status !== undefined && existing.status !== 'pending' && !user.isAdmin) {
+      throw new BadRequestException(
+        'Only pending invitations can be accepted or rejected',
+      );
+    }
+
+    if (dto.role !== undefined && !isLeader) {
+      throw new ForbiddenException('Only a project leader can change member roles');
+    }
+
+    if (dto.status === undefined && dto.role === undefined && !isLeader && !isSelf) {
+      throw new ForbiddenException(
+        'You do not have permission to update this membership',
+      );
+    }
+
     const joinedAt =
-      dto.status === 'accepted' && !existing.joinedAt ? new Date() : existing.joinedAt;
+      dto.status === 'accepted' && !existing.joinedAt
+        ? new Date()
+        : existing.joinedAt;
 
     return this.prisma.projectMember.update({
       where: { id },
@@ -73,11 +156,20 @@ export class ProjectMembersService {
     });
   }
 
-  async remove(id: number) {
+  async remove(id: number, user: RequestUser) {
     const existing = await this.prisma.projectMember.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`ProjectMember ${id} not found`);
     }
+
+    const isSelf = existing.userId === user.id;
+    const isLeader = await this.projectAccess.isLeader(existing.projectId, user);
+    if (!isSelf && !isLeader) {
+      throw new ForbiddenException(
+        'Only a project leader or the member themselves can remove this membership',
+      );
+    }
+
     await this.prisma.projectMember.delete({ where: { id } });
   }
 }

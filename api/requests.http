@@ -1,5 +1,39 @@
 @api = http://localhost:3000
 
+### Register a new user (201)
+POST {{api}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Sokha Lim",
+  "email": "sokha@itc.edu.kh",
+  "password": "Password123!"
+}
+
+### Login as Kimter (200)
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "kimter@itc.edu.kh",
+  "password": "Password123!"
+}
+
+### Login with wrong password (401)
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "kimter@itc.edu.kh",
+  "password": "WrongPassword!"
+}
+
+### Get current user profile (200 when logged in, 401 otherwise)
+GET {{api}}/auth/me
+
+### Logout (204)
+POST {{api}}/auth/logout
+
 ### List projects (200)
 GET {{api}}/projects
 
@@ -21,8 +55,7 @@ Content-Type: application/json
   "description": "Simple semester schedule tracker for ITC students.",
   "scope": "MVP with task reminders and exam countdown.",
   "startDate": "2026-11-15T00:00:00.000Z",
-  "endDate": "2026-12-25T00:00:00.000Z",
-  "createdById": 1
+  "endDate": "2026-12-25T00:00:00.000Z"
 }
 
 ### Create project with invalid fields and extra property (400)
@@ -33,7 +66,6 @@ Content-Type: application/json
   "name": "Hi",
   "startDate": "2026-12-25T00:00:00.000Z",
   "endDate": "2026-11-15T00:00:00.000Z",
-  "createdById": 1,
   "unknownField": "nope"
 }
 
@@ -132,10 +164,46 @@ Content-Type: application/json
   "userId": 2
 }
 
-### Accept invitation (200)
+### Accept invitation (200 as invited user, 403 as another user)
 PATCH {{api}}/project-members/3
 Content-Type: application/json
 
 {
   "status": "accepted"
+}
+
+### Login as Alice (member of project 1, leader of project 2)
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "alice@itc.edu.kh",
+  "password": "Password123!"
+}
+
+### Member trying to delete leader's project (403)
+DELETE {{api}}/projects/1
+
+### Member trying to edit another user's task (403)
+PATCH {{api}}/tasks/2
+Content-Type: application/json
+
+{
+  "status": "complete"
+}
+
+### Member trying to change title of own task (403)
+PATCH {{api}}/tasks/3
+Content-Type: application/json
+
+{
+  "title": "Hacked title"
+}
+
+### Member updating status of own assigned task (200)
+PATCH {{api}}/tasks/3
+Content-Type: application/json
+
+{
+  "status": "in_progress"
 }

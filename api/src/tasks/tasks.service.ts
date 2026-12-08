@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { RequestUser } from '../auth/auth.types.js';
+import { ProjectAccessService } from '../auth/project-access.service.js';
 import { TaskStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
@@ -6,12 +13,47 @@ import { UpdateTaskDto } from './dto/update-task.dto.js';
 
 @Injectable()
 export class TasksService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectAccess: ProjectAccessService,
+  ) {}
 
-  findAll(filters: { milestoneId?: number; assignedToId?: number; status?: TaskStatus }) {
+  async findAll(
+    user: RequestUser,
+    filters: { milestoneId?: number; assignedToId?: number; status?: TaskStatus },
+  ) {
+    if (filters.milestoneId !== undefined) {
+      const milestone = await this.prisma.milestone.findUnique({
+        where: { id: filters.milestoneId },
+      });
+      if (!milestone) {
+        throw new NotFoundException(`Milestone ${filters.milestoneId} not found`);
+      }
+      await this.projectAccess.assertMember(milestone.projectId, user);
+      return this.prisma.task.findMany({
+        where: {
+          milestoneId: filters.milestoneId,
+          assignedToId: filters.assignedToId,
+          status: filters.status,
+        },
+        orderBy: { id: 'asc' },
+      });
+    }
+
+    if (user.isAdmin) {
+      return this.prisma.task.findMany({
+        where: {
+          assignedToId: filters.assignedToId,
+          status: filters.status,
+        },
+        orderBy: { id: 'asc' },
+      });
+    }
+
+    const projectIds = await this.projectAccess.getAcceptedProjectIds(user.id);
     return this.prisma.task.findMany({
       where: {
-        milestoneId: filters.milestoneId,
+        milestone: { projectId: { in: projectIds } },
         assignedToId: filters.assignedToId,
         status: filters.status,
       },
@@ -19,15 +61,22 @@ export class TasksService {
     });
   }
 
-  async findOne(id: number) {
-    const task = await this.prisma.task.findUnique({ where: { id } });
+  async findOne(id: number, user: RequestUser) {
+    const task = await this.prisma.task.findUnique({
+      where: { id },
+      include: { milestone: { select: { projectId: true } } },
+    });
     if (!task) {
       throw new NotFoundException(`Task ${id} not found`);
     }
-    return task;
+
+    await this.projectAccess.assertMember(task.milestone.projectId, user);
+
+    const { milestone: _milestone, ...taskData } = task;
+    return taskData;
   }
 
-  async create(dto: CreateTaskDto) {
+  async create(dto: CreateTaskDto, user: RequestUser) {
     const milestone = await this.prisma.milestone.findUnique({
       where: { id: dto.milestoneId },
     });
@@ -35,12 +84,23 @@ export class TasksService {
       throw new NotFoundException(`Milestone ${dto.milestoneId} not found`);
     }
 
+    await this.projectAccess.assertLeader(milestone.projectId, user);
+
     if (dto.assignedToId !== undefined) {
-      const user = await this.prisma.user.findUnique({
+      const assignee = await this.prisma.user.findUnique({
         where: { id: dto.assignedToId },
       });
-      if (!user) {
+      if (!assignee) {
         throw new NotFoundException(`User ${dto.assignedToId} not found`);
+      }
+      const assigneeMembership = await this.projectAccess.getMembership(
+        milestone.projectId,
+        dto.assignedToId,
+      );
+      if (!assigneeMembership || assigneeMembership.status !== 'accepted') {
+        throw new BadRequestException(
+          `User ${dto.assignedToId} is not an accepted member of this project`,
+        );
       }
     }
 
@@ -56,18 +116,56 @@ export class TasksService {
     });
   }
 
-  async update(id: number, dto: UpdateTaskDto) {
-    const existing = await this.prisma.task.findUnique({ where: { id } });
+  async update(id: number, dto: UpdateTaskDto, user: RequestUser) {
+    const existing = await this.prisma.task.findUnique({
+      where: { id },
+      include: { milestone: { select: { projectId: true } } },
+    });
     if (!existing) {
       throw new NotFoundException(`Task ${id} not found`);
     }
 
+    const projectId = existing.milestone.projectId;
+    const isLeader = await this.projectAccess.isLeader(projectId, user);
+
+    if (!isLeader) {
+      const isMember = await this.projectAccess.isAcceptedMember(projectId, user);
+      const isAssignee = existing.assignedToId === user.id;
+
+      if (!isMember || !isAssignee) {
+        throw new ForbiddenException(
+          'Only the project leader or the assigned member can update this task',
+        );
+      }
+
+      const editingLeaderFields =
+        dto.title !== undefined ||
+        dto.description !== undefined ||
+        dto.deadline !== undefined ||
+        dto.assignedToId !== undefined;
+
+      if (editingLeaderFields) {
+        throw new ForbiddenException(
+          'Members can only update the status of their own assigned tasks',
+        );
+      }
+    }
+
     if (dto.assignedToId !== undefined) {
-      const user = await this.prisma.user.findUnique({
+      const assignee = await this.prisma.user.findUnique({
         where: { id: dto.assignedToId },
       });
-      if (!user) {
+      if (!assignee) {
         throw new NotFoundException(`User ${dto.assignedToId} not found`);
+      }
+      const assigneeMembership = await this.projectAccess.getMembership(
+        projectId,
+        dto.assignedToId,
+      );
+      if (!assigneeMembership || assigneeMembership.status !== 'accepted') {
+        throw new BadRequestException(
+          `User ${dto.assignedToId} is not an accepted member of this project`,
+        );
       }
     }
 
@@ -83,11 +181,16 @@ export class TasksService {
     });
   }
 
-  async remove(id: number) {
-    const existing = await this.prisma.task.findUnique({ where: { id } });
+  async remove(id: number, user: RequestUser) {
+    const existing = await this.prisma.task.findUnique({
+      where: { id },
+      include: { milestone: { select: { projectId: true } } },
+    });
     if (!existing) {
       throw new NotFoundException(`Task ${id} not found`);
     }
+
+    await this.projectAccess.assertLeader(existing.milestone.projectId, user);
     await this.prisma.task.delete({ where: { id } });
   }
 }

@@ -11,6 +11,8 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import type { RequestUser } from '../auth/auth.types.js';
+import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { TaskStatus } from '../generated/prisma/enums.js';
 import { TasksService } from './tasks.service.js';
 import { CreateTaskDto } from './dto/create-task.dto.js';
@@ -22,31 +24,42 @@ export class TasksController {
 
   @Get()
   findAll(
+    @CurrentUser() user: RequestUser,
     @Query('milestoneId', new ParseIntPipe({ optional: true })) milestoneId?: number,
     @Query('assignedToId', new ParseIntPipe({ optional: true })) assignedToId?: number,
     @Query('status', new ParseEnumPipe(TaskStatus, { optional: true })) status?: TaskStatus,
   ) {
-    return this.tasksService.findAll({ milestoneId, assignedToId, status });
+    return this.tasksService.findAll(user, { milestoneId, assignedToId, status });
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.tasksService.findOne(id);
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.tasksService.findOne(id, user);
   }
 
   @Post()
-  create(@Body() dto: CreateTaskDto) {
-    return this.tasksService.create(dto);
+  create(@Body() dto: CreateTaskDto, @CurrentUser() user: RequestUser) {
+    return this.tasksService.create(dto, user);
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateTaskDto) {
-    return this.tasksService.update(id, dto);
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTaskDto,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.tasksService.update(id, dto, user);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.tasksService.remove(id);
+  remove(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: RequestUser,
+  ) {
+    return this.tasksService.remove(id, user);
   }
 }

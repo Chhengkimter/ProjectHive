@@ -1,4 +1,4 @@
-import { IsDateString, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { IsDateString, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class CreateProjectDto {
   @IsString()
@@ -19,8 +19,4 @@ export class CreateProjectDto {
 
   @IsDateString()
   endDate: string;
-
-  @IsInt()
-  @Min(1)
-  createdById: number;
 }
