@@ -1,13 +1,17 @@
-export type TaskStatus = 'pending' | 'in progress' | 'complete'
+export type TaskStatus = 'pending' | 'in_progress' | 'complete'
 
 export interface Task {
-  id: number | string
-  task_id?: number
-  milestone_id: number | string
+  id: number
+  milestoneId: number
+  assignedToId: number | null
   title: string
-  description?: string
+  description: string
   deadline: string
-  status: TaskStatus | string
-  assigned_to?: number | string
-  attachment_name?: string
+  status: TaskStatus
+}
+
+export function formatTaskStatus(status: TaskStatus | string): string {
+  if (status === 'in_progress') return 'In Progress'
+  if (status === 'complete') return 'Complete'
+  return 'Pending'
 }

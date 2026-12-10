@@ -23,9 +23,17 @@ export function getTomorrowDateString(): string {
 }
 
 /**
- * Checks whether a YYYY-MM-DD date string is strictly before today in local time.
+ * Formats an ISO-8601 timestamp or YYYY-MM-DD string as YYYY-MM-DD for display.
+ */
+export function formatDate(dateStr?: string | null): string {
+  if (!dateStr) return 'N/A'
+  return dateStr.slice(0, 10)
+}
+
+/**
+ * Checks whether a date string (ISO-8601 or YYYY-MM-DD) is strictly before today.
  */
 export function isPastDate(dateStr: string): boolean {
   if (!dateStr) return false
-  return dateStr < getTodayDateString()
+  return dateStr.slice(0, 10) < getTodayDateString()
 }

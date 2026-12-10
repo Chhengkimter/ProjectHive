@@ -1,9 +1,8 @@
 export interface Milestone {
-  id: number | string
-  milestone_id?: number
-  project_id: number | string
+  id: number
+  projectId: number
   name: string
-  description?: string
-  start_date: string
-  end_date: string
+  description: string
+  startDate: string
+  endDate: string
 }

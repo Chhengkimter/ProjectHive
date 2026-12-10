@@ -1,7 +1,6 @@
 export interface User {
-  id: number | string
-  user_id?: number
+  id: number
   name: string
   email: string
-  is_admin?: boolean
+  isAdmin: boolean
 }

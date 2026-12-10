@@ -28,7 +28,7 @@ export const useProjectStore = defineStore('projects', () => {
     }
   }
 
-  async function fetchProjectById(id: string): Promise<Project> {
+  async function fetchProjectById(id: string | number): Promise<Project> {
     isLoading.value = true
     error.value = null
     try {
@@ -49,15 +49,10 @@ export const useProjectStore = defineStore('projects', () => {
     error.value = null
     try {
       const created = await projectService.create(newProjectData)
-      const leaderMember = await projectService.createProjectMember({
-        project_id: created.id,
-        user_id: newProjectData.created_by,
-        role: 'leader',
-        status: 'accepted',
-        joined_at: new Date().toISOString()
-      })
       projects.value.push(created)
-      memberships.value.push(leaderMember)
+      if (created.members) {
+        memberships.value.push(...created.members)
+      }
       return created
     } catch (err) {
       error.value = err instanceof Error ? err.message : 'Failed to create project'
@@ -73,7 +68,7 @@ export const useProjectStore = defineStore('projects', () => {
       await projectService.deleteProject(id)
       projects.value = projects.value.filter((p) => String(p.id) !== String(id))
       memberships.value = memberships.value.filter(
-        (m) => String(m.project_id) !== String(id)
+        (m) => String(m.projectId) !== String(id)
       )
       if (currentProject.value && String(currentProject.value.id) === String(id)) {
         currentProject.value = null
