@@ -8,34 +8,28 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const todayDate = computed(() => getTodayDateString())
 
-const currentUser = ref({
-  name: 'Kimter',
-  id: 1,
-})
-
 const form = reactive({
   name: '',
   description: '',
   scope: '',
-  start_date: '',
-  end_date: '',
-  created_by: currentUser.value.id
+  startDate: '',
+  endDate: ''
 })
 
 const errors = reactive({
   name: '',
   description: '',
   scope: '',
-  start_date: '',
-  end_date: ''
+  startDate: '',
+  endDate: ''
 })
 
 const isSubmitting = ref(false)
 const submitError = ref<string | null>(null)
 
 const minEndDate = computed(() => {
-  if (form.start_date && form.start_date > todayDate.value) {
-    return form.start_date
+  if (form.startDate && form.startDate > todayDate.value) {
+    return form.startDate
   }
   return todayDate.value
 })
@@ -46,8 +40,8 @@ function validateForm(): boolean {
   errors.name = ''
   errors.description = ''
   errors.scope = ''
-  errors.start_date = ''
-  errors.end_date = ''
+  errors.startDate = ''
+  errors.endDate = ''
 
   if (!form.name.trim()) {
     errors.name = 'Project name is required'
@@ -67,25 +61,25 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  if (!form.start_date) {
-    errors.start_date = 'Start date is required'
+  if (!form.startDate) {
+    errors.startDate = 'Start date is required'
     isValid = false
-  } else if (isPastDate(form.start_date)) {
-    errors.start_date = 'Start date cannot be set in the past'
-    isValid = false
-  }
-
-  if (!form.end_date) {
-    errors.end_date = 'End date is required'
-    isValid = false
-  } else if (isPastDate(form.end_date)) {
-    errors.end_date = 'End date cannot be set in the past'
+  } else if (isPastDate(form.startDate)) {
+    errors.startDate = 'Start date cannot be set in the past'
     isValid = false
   }
 
-  if (form.start_date && form.end_date && !errors.end_date) {
-    if (form.end_date < form.start_date) {
-      errors.end_date = 'End date cannot be earlier than start date'
+  if (!form.endDate) {
+    errors.endDate = 'End date is required'
+    isValid = false
+  } else if (isPastDate(form.endDate)) {
+    errors.endDate = 'End date cannot be set in the past'
+    isValid = false
+  }
+
+  if (form.startDate && form.endDate && !errors.endDate) {
+    if (form.endDate < form.startDate) {
+      errors.endDate = 'End date cannot be earlier than start date'
       isValid = false
     }
   }
@@ -105,9 +99,8 @@ async function handleSubmit() {
       name: form.name.trim(),
       description: form.description.trim(),
       scope: form.scope.trim(),
-      start_date: form.start_date,
-      end_date: form.end_date,
-      created_by: form.created_by
+      startDate: form.startDate,
+      endDate: form.endDate
     })
 
     router.push(`/projects/${newProject.id}`)
@@ -166,25 +159,25 @@ async function handleSubmit() {
         </div>
 
         <div class="form-row">
-          <div class="form-group" :class="{ 'has-error': errors.start_date }">
-            <label for="start_date">Start Date <span class="required">*</span></label>
+          <div class="form-group" :class="{ 'has-error': errors.startDate }">
+            <label for="startDate">Start Date <span class="required">*</span></label>
             <input
-              id="start_date"
-              v-model="form.start_date"
+              id="startDate"
+              v-model="form.startDate"
               type="date"
               :min="todayDate"
             />
-            <span v-if="errors.start_date" class="error-msg">{{ errors.start_date }}</span>
+            <span v-if="errors.startDate" class="error-msg">{{ errors.startDate }}</span>
           </div>
-          <div class="form-group" :class="{ 'has-error': errors.end_date }">
-            <label for="end_date">End Date <span class="required">*</span></label>
+          <div class="form-group" :class="{ 'has-error': errors.endDate }">
+            <label for="endDate">End Date <span class="required">*</span></label>
             <input
-              id="end_date"
-              v-model="form.end_date"
+              id="endDate"
+              v-model="form.endDate"
               type="date"
               :min="minEndDate"
             />
-            <span v-if="errors.end_date" class="error-msg">{{ errors.end_date }}</span>
+            <span v-if="errors.endDate" class="error-msg">{{ errors.endDate }}</span>
           </div>
         </div>
 

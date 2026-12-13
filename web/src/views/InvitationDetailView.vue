@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { projectService } from '../services/projectService'
 import { useProjectStore } from '../stores/projectStore'
+import { formatDate } from '../utils/date'
 import type { ProjectMember } from '../types/projectMember'
 import type { Project } from '../types/project'
 import type { User } from '../types/user'
@@ -23,11 +24,7 @@ const errorMessage = ref<string | null>(null)
 
 const senderName = computed(() => {
   if (!project.value) return 'Project Leader'
-  const sender = users.value.find(
-    (u) =>
-      String(u.id) === String(project.value?.created_by) ||
-      String(u.user_id) === String(project.value?.created_by)
-  )
+  const sender = users.value.find((u) => u.id === project.value?.createdById)
   return sender ? sender.name : 'Project Leader'
 })
 
@@ -38,7 +35,7 @@ async function loadInvitation() {
     const inv = await projectService.getProjectMemberById(props.id)
     invitation.value = inv
     const [proj, fetchedUsers] = await Promise.all([
-      projectService.getById(inv.project_id),
+      projectService.getById(inv.projectId),
       projectService.getUsers()
     ])
     project.value = proj
@@ -56,8 +53,7 @@ async function respond(decision: 'accepted' | 'rejected') {
   errorMessage.value = null
   try {
     await projectService.updateProjectMember(invitation.value.id, {
-      status: decision,
-      joined_at: decision === 'accepted' ? new Date().toISOString() : null
+      status: decision
     })
     await projectStore.fetchProjects()
     if (decision === 'accepted') {
@@ -112,7 +108,7 @@ watch(
         <div class="project-info-block">
           <h1 class="project-detail-title">{{ project.name }}</h1>
           <div class="project-dates-badge">
-            <span>{{ project.start_date || 'N/A' }} – {{ project.end_date || 'N/A' }}</span>
+            <span>{{ formatDate(project.startDate) }} – {{ formatDate(project.endDate) }}</span>
           </div>
           <p class="project-detail-desc">{{ project.description }}</p>
         </div>

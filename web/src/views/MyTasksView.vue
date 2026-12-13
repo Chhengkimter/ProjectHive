@@ -2,17 +2,21 @@
 import { ref, onMounted, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { projectService } from '../services/projectService'
-import { isPastDate } from '../utils/date'
+import { useAuthStore } from '../stores/authStore'
+import { formatDate, isPastDate } from '../utils/date'
 import { useModalLock } from '../utils/modalLock'
-import type { Task } from '../types/task'
+import { formatTaskStatus, type Task, type TaskStatus } from '../types/task'
 import type { Milestone } from '../types/milestone'
 import type { Project } from '../types/project'
+import type { ProjectMember } from '../types/projectMember'
 
-const currentUserId = 1
+const authStore = useAuthStore()
+const currentUserId = computed(() => authStore.user?.id ?? null)
 
 const allTasks = ref<Task[]>([])
 const milestones = ref<Milestone[]>([])
 const projects = ref<Project[]>([])
+const memberships = ref<ProjectMember[]>([])
 const isLoading = ref<boolean>(true)
 const errorMessage = ref<string | null>(null)
 
@@ -32,27 +36,36 @@ useModalLock(isDeleteModalOpen, () => {
 })
 
 const myTasks = computed(() =>
-  allTasks.value.filter(
-    (t) => String(t.assigned_to) === String(currentUserId)
-  )
+  allTasks.value.filter((t) => t.assignedToId === currentUserId.value)
 )
 
-const myMilestones = computed(() => {
-  const milestoneIds = new Set(myTasks.value.map((t) => String(t.milestone_id)))
-  return milestones.value.filter(
-    (m) => milestoneIds.has(String(m.id)) || milestoneIds.has(String(m.milestone_id))
+function canDeleteTask(task: Task): boolean {
+  if (authStore.user?.isAdmin) return true
+  const m = findMilestone(task.milestoneId)
+  if (!m) return false
+  return memberships.value.some(
+    (mem) =>
+      mem.projectId === m.projectId &&
+      mem.userId === currentUserId.value &&
+      mem.status === 'accepted' &&
+      mem.role === 'leader'
   )
+}
+
+const myMilestones = computed(() => {
+  const milestoneIds = new Set(myTasks.value.map((t) => t.milestoneId))
+  return milestones.value.filter((m) => milestoneIds.has(m.id))
 })
 
 const filteredTasks = computed(() => {
   let base = [...myTasks.value]
 
   if (activeFilter.value !== 'all') {
-    base = base.filter((t) => t.status.toLowerCase().trim() === activeFilter.value)
+    base = base.filter((t) => t.status === activeFilter.value)
   }
 
   if (activeMilestone.value !== 'all') {
-    base = base.filter((t) => String(t.milestone_id) === activeMilestone.value)
+    base = base.filter((t) => String(t.milestoneId) === activeMilestone.value)
   }
 
   if (sortByDeadline.value) {
@@ -61,42 +74,37 @@ const filteredTasks = computed(() => {
   return base
 })
 
-function findMilestone(milestoneId: number | string): Milestone | undefined {
-  return milestones.value.find(
-    (m) =>
-      String(m.id) === String(milestoneId) ||
-      String(m.milestone_id) === String(milestoneId)
-  )
+function findMilestone(milestoneId: number): Milestone | undefined {
+  return milestones.value.find((m) => m.id === milestoneId)
 }
 
-function getMilestoneName(milestoneId: number | string): string {
+function getMilestoneName(milestoneId: number): string {
   const m = findMilestone(milestoneId)
   return m ? m.name : `Milestone #${milestoneId}`
 }
 
-function getProjectName(milestoneId: number | string): string {
+function getProjectName(milestoneId: number): string {
   const m = findMilestone(milestoneId)
   if (!m) return 'Unknown Project'
-  const proj = projects.value.find((p) => String(p.id) === String(m.project_id))
-  return proj ? proj.name : `Project #${m.project_id}`
+  const proj = projects.value.find((p) => p.id === m.projectId)
+  return proj ? proj.name : `Project #${m.projectId}`
 }
 
-function statusClass(status: string): string {
-  const s = status.toLowerCase().trim()
-  if (s === 'complete') return 'status-complete'
-  if (s === 'in progress') return 'status-in-progress'
+function statusClass(status: TaskStatus | string): string {
+  if (status === 'complete') return 'status-complete'
+  if (status === 'in_progress') return 'status-in-progress'
   return 'status-pending'
 }
 
 function isOverdue(task: Task): boolean {
-  if (!task.deadline || task.status.toLowerCase().trim() === 'complete') return false
+  if (!task.deadline || task.status === 'complete') return false
   return isPastDate(task.deadline)
 }
 
-function nextStatus(current: string): string {
-  const cycle = ['pending', 'in progress', 'complete']
-  const idx = cycle.indexOf(current.toLowerCase().trim())
-  return cycle[(idx + 1) % cycle.length]
+function nextStatus(current: TaskStatus): TaskStatus {
+  const cycle: TaskStatus[] = ['pending', 'in_progress', 'complete']
+  const idx = cycle.indexOf(current)
+  return cycle[(idx + 1) % cycle.length] ?? 'pending'
 }
 
 async function toggleStatus(task: Task) {
@@ -105,8 +113,8 @@ async function toggleStatus(task: Task) {
     const result = await projectService.updateTaskStatus(task.id, updated)
     const idx = allTasks.value.findIndex((t) => t.id === task.id)
     if (idx !== -1) allTasks.value[idx] = result
-  } catch {
-    errorMessage.value = 'Failed to update task status. Please make sure json-server is running.'
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : 'Failed to update task status.'
   }
 }
 
@@ -128,14 +136,16 @@ async function handleConfirmDeleteTask() {
 
 onMounted(async () => {
   try {
-    const [fetchedTasks, fetchedMilestones, fetchedProjects] = await Promise.all([
+    const [fetchedTasks, fetchedMilestones, fetchedProjects, fetchedMembers] = await Promise.all([
       projectService.getTasks(),
       projectService.getMilestones(),
-      projectService.getAll()
+      projectService.getAll(),
+      projectService.getProjectMembers()
     ])
     allTasks.value = fetchedTasks
     milestones.value = fetchedMilestones
     projects.value = fetchedProjects
+    memberships.value = fetchedMembers
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Failed to load tasks'
   } finally {
@@ -156,14 +166,14 @@ onMounted(async () => {
     <div v-if="!isLoading && !errorMessage && myTasks.length > 0" class="tasks-filter-bar">
       <span class="filter-label">Show:</span>
       <button
-        v-for="chip in ['all', 'pending', 'in progress', 'complete']"
+        v-for="chip in ['all', 'pending', 'in_progress', 'complete']"
         :key="chip"
         type="button"
         class="filter-chip"
         :class="{ active: activeFilter === chip }"
         @click="activeFilter = chip"
       >
-        {{ chip === 'all' ? 'All' : chip }}
+        {{ chip === 'all' ? 'All' : formatTaskStatus(chip) }}
       </button>
 
       <select v-model="activeMilestone" class="milestone-filter-select">
@@ -171,7 +181,7 @@ onMounted(async () => {
         <option
           v-for="m in myMilestones"
           :key="m.id"
-          :value="String(m.milestone_id ?? m.id)"
+          :value="String(m.id)"
         >
           {{ m.name }}
         </option>
@@ -222,7 +232,7 @@ onMounted(async () => {
               </RouterLink>
             </h3>
             <span class="task-milestone-label">
-              {{ getProjectName(task.milestone_id) }} · {{ getMilestoneName(task.milestone_id) }}
+              {{ getProjectName(task.milestoneId) }} · {{ getMilestoneName(task.milestoneId) }}
             </span>
           </div>
 
@@ -233,7 +243,7 @@ onMounted(async () => {
             title="Click to cycle status"
             @click="toggleStatus(task)"
           >
-            {{ task.status }}
+            {{ formatTaskStatus(task.status) }}
           </button>
         </div>
 
@@ -244,13 +254,14 @@ onMounted(async () => {
             class="task-deadline-meta"
             :class="{ overdue: isOverdue(task) }"
           >
-            {{ isOverdue(task) ? 'Overdue ·' : 'Deadline ·' }} {{ task.deadline }}
+            {{ isOverdue(task) ? 'Overdue ·' : 'Deadline ·' }} {{ formatDate(task.deadline) }}
           </span>
           <div class="card-footer-actions">
             <RouterLink :to="`/tasks/${task.id}`" class="view-link">
               Details
             </RouterLink>
             <button
+              v-if="canDeleteTask(task)"
               type="button"
               class="btn-danger-xs"
               @click="taskToDelete = task"

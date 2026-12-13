@@ -2,23 +2,27 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { projectService } from '../services/projectService'
-import { isPastDate } from '../utils/date'
+import { useAuthStore } from '../stores/authStore'
+import { formatDate, isPastDate } from '../utils/date'
 import { useModalLock } from '../utils/modalLock'
-import type { Task } from '../types/task'
+import { formatTaskStatus, type Task, type TaskStatus } from '../types/task'
 import type { Milestone } from '../types/milestone'
 import type { Project } from '../types/project'
 import type { User } from '../types/user'
+import type { ProjectMember } from '../types/projectMember'
 
 const props = defineProps<{
   id: string
 }>()
 
 const router = useRouter()
+const authStore = useAuthStore()
 
 const task = ref<Task | null>(null)
 const milestones = ref<Milestone[]>([])
 const projects = ref<Project[]>([])
 const users = ref<User[]>([])
+const memberships = ref<ProjectMember[]>([])
 const isLoading = ref(true)
 const errorMessage = ref<string | null>(null)
 const isSaving = ref(false)
@@ -36,32 +40,35 @@ useModalLock(showDeleteModal, () => {
 
 const connectedMilestone = computed(() => {
   if (!task.value) return null
-  return (
-    milestones.value.find(
-      (m) =>
-        String(m.id) === String(task.value?.milestone_id) ||
-        String(m.milestone_id) === String(task.value?.milestone_id)
-    ) ?? null
-  )
+  return milestones.value.find((m) => m.id === task.value?.milestoneId) ?? null
 })
 
 const connectedProject = computed(() => {
   if (!connectedMilestone.value) return null
   return (
-    projects.value.find(
-      (p) => String(p.id) === String(connectedMilestone.value?.project_id)
-    ) ?? null
+    projects.value.find((p) => p.id === connectedMilestone.value?.projectId) ?? null
   )
 })
 
 const assigneeName = computed(() => {
-  if (!task.value?.assigned_to) return 'Unassigned'
-  const found = users.value.find(
-    (u) =>
-      String(u.id) === String(task.value?.assigned_to) ||
-      String(u.user_id) === String(task.value?.assigned_to)
+  if (!task.value?.assignedToId) return 'Unassigned'
+  const found = users.value.find((u) => u.id === task.value?.assignedToId)
+  return found ? found.name : `Member #${task.value.assignedToId}`
+})
+
+const isProjectLeader = computed(() => {
+  const user = authStore.user
+  if (!user || !connectedProject.value) return false
+  if (user.isAdmin) return true
+  const member = memberships.value.find(
+    (m) => m.projectId === connectedProject.value?.id && m.userId === user.id && m.status === 'accepted'
   )
-  return found ? found.name : `Member #${task.value.assigned_to}`
+  return member?.role === 'leader' || connectedProject.value.createdById === user.id
+})
+
+const canUpdateStatus = computed(() => {
+  if (isProjectLeader.value) return true
+  return task.value?.assignedToId === authStore.user?.id
 })
 
 function isOverdue(deadline: string): boolean {
@@ -70,9 +77,8 @@ function isOverdue(deadline: string): boolean {
 }
 
 function statusClass(status: string): string {
-  const s = status.toLowerCase().trim()
-  if (s === 'complete') return 'status-complete'
-  if (s === 'in progress') return 'status-in-progress'
+  if (status === 'complete') return 'status-complete'
+  if (status === 'in_progress') return 'status-in-progress'
   return 'status-pending'
 }
 
@@ -80,16 +86,19 @@ async function loadTaskDetail() {
   isLoading.value = true
   errorMessage.value = null
   try {
-    const [fetchedTask, fetchedMilestones, fetchedProjects, fetchedUsers] = await Promise.all([
-      projectService.getTaskById(props.id),
-      projectService.getMilestones(),
-      projectService.getAll(),
-      projectService.getUsers()
-    ])
+    const [fetchedTask, fetchedMilestones, fetchedProjects, fetchedUsers, fetchedMembers] =
+      await Promise.all([
+        projectService.getTaskById(props.id),
+        projectService.getMilestones(),
+        projectService.getAll(),
+        projectService.getUsers(),
+        projectService.getProjectMembers()
+      ])
     task.value = fetchedTask
     milestones.value = fetchedMilestones
     projects.value = fetchedProjects
     users.value = fetchedUsers
+    memberships.value = fetchedMembers
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Task could not be found'
   } finally {
@@ -100,7 +109,7 @@ async function loadTaskDetail() {
 async function handleStatusChange(event: Event) {
   if (!task.value) return
   const select = event.target as HTMLSelectElement
-  const nextStatus = select.value
+  const nextStatus = select.value as TaskStatus
   isSaving.value = true
   saveNotice.value = null
   try {
@@ -108,44 +117,6 @@ async function handleStatusChange(event: Event) {
     saveNotice.value = 'Status saved!'
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Failed to update status'
-  } finally {
-    isSaving.value = false
-  }
-}
-
-async function handleMediaUpload(event: Event) {
-  if (!task.value) return
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-
-  isSaving.value = true
-  saveNotice.value = null
-  try {
-    task.value = await projectService.updateTask(task.value.id, {
-      attachment_name: file.name
-    })
-    saveNotice.value = `Attached "${file.name}"`
-    input.value = ''
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : 'Failed to attach media'
-  } finally {
-    isSaving.value = false
-  }
-}
-
-async function handleRemoveAttachment() {
-  if (!task.value || !task.value.attachment_name) return
-  isSaving.value = true
-  saveNotice.value = null
-  try {
-    const removedName = task.value.attachment_name
-    task.value = await projectService.updateTask(task.value.id, {
-      attachment_name: ''
-    })
-    saveNotice.value = `Removed attachment "${removedName}"`
-  } catch (err) {
-    errorMessage.value = err instanceof Error ? err.message : 'Failed to remove attachment'
   } finally {
     isSaving.value = false
   }
@@ -211,7 +182,7 @@ watch(
               class="task-deadline-meta"
               :class="{ overdue: isOverdue(task.deadline) }"
             >
-              {{ isOverdue(task.deadline) ? 'Overdue ·' : 'Deadline ·' }} {{ task.deadline }}
+              {{ isOverdue(task.deadline) ? 'Overdue ·' : 'Deadline ·' }} {{ formatDate(task.deadline) }}
             </span>
 
             <span class="meta-divider">|</span>
@@ -237,9 +208,10 @@ watch(
 
         <div class="task-detail-header-right">
           <span class="status-pill" :class="statusClass(task.status)">
-            {{ task.status }}
+            {{ formatTaskStatus(task.status) }}
           </span>
           <button
+            v-if="isProjectLeader"
             type="button"
             class="btn-danger-outline btn-sm"
             @click="showDeleteModal = true"
@@ -264,42 +236,19 @@ watch(
           <label for="task-status-select">Status</label>
           <select
             id="task-status-select"
-            :value="task.status.toLowerCase().trim()"
-            :disabled="isSaving"
+            :value="task.status"
+            :disabled="isSaving || !canUpdateStatus"
             @change="handleStatusChange"
           >
             <option value="pending">Not Started (Default)</option>
-            <option value="in progress">In Progress</option>
+            <option value="in_progress">In Progress</option>
             <option value="complete">Done</option>
           </select>
         </div>
 
         <div class="form-group task-upload-control">
-          <label>Media Attachment <span class="optional-tag">(optional)</span></label>
-          <div class="upload-row">
-            <label class="btn-secondary-outline upload-btn-label">
-              📎 Upload Media
-              <input
-                type="file"
-                class="hidden-file-input"
-                accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.zip"
-                @change="handleMediaUpload"
-              />
-            </label>
-            <span v-if="task.attachment_name" class="attached-file-pill">
-              <span>📄 {{ task.attachment_name }}</span>
-              <button
-                type="button"
-                class="attachment-remove-btn"
-                title="Remove attachment"
-                aria-label="Remove attachment"
-                :disabled="isSaving"
-                @click="handleRemoveAttachment"
-              >
-                ✕
-              </button>
-            </span>
-          </div>
+          <label>Media Attachment <span class="optional-tag">(M4 stretch feature)</span></label>
+          <p class="sub-hint">File attachments will be enabled in Milestone 4.</p>
         </div>
       </div>
 

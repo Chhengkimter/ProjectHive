@@ -23,17 +23,17 @@ const isLoading = ref(true)
 const loadError = ref<string | null>(null)
 
 const form = reactive({
-  milestone_id: '',
+  milestoneId: '',
   title: '',
-  assigned_to: '',
+  assignedToId: '',
   description: '',
   deadline: ''
 })
 
 const errors = reactive({
-  milestone_id: '',
+  milestoneId: '',
   title: '',
-  assigned_to: '',
+  assignedToId: '',
   description: '',
   deadline: ''
 })
@@ -46,27 +46,25 @@ const assignableUsers = computed(() => {
   const acceptedIds = new Set(
     members.value
       .filter((m) => m.status === 'accepted')
-      .map((m) => String(m.user_id))
+      .map((m) => m.userId)
   )
-  if (project.value?.created_by) {
-    acceptedIds.add(String(project.value.created_by))
+  if (project.value?.createdById) {
+    acceptedIds.add(project.value.createdById)
   }
-  return users.value.filter(
-    (u) => acceptedIds.has(String(u.id)) || acceptedIds.has(String(u.user_id))
-  )
+  return users.value.filter((u) => acceptedIds.has(u.id))
 })
 
 function validateForm(): boolean {
   let isValid = true
 
-  errors.milestone_id = ''
+  errors.milestoneId = ''
   errors.title = ''
-  errors.assigned_to = ''
+  errors.assignedToId = ''
   errors.description = ''
   errors.deadline = ''
 
-  if (!form.milestone_id) {
-    errors.milestone_id = 'Please select a milestone'
+  if (!form.milestoneId) {
+    errors.milestoneId = 'Please select a milestone'
     isValid = false
   }
 
@@ -78,8 +76,8 @@ function validateForm(): boolean {
     isValid = false
   }
 
-  if (!form.assigned_to) {
-    errors.assigned_to = 'Please assign a team member'
+  if (!form.assignedToId) {
+    errors.assignedToId = 'Please assign a team member'
     isValid = false
   }
 
@@ -107,16 +105,13 @@ async function handleSubmit() {
 
   isSubmitting.value = true
   try {
-    const numericMilestone = Number(form.milestone_id)
-    const numericAssignee = Number(form.assigned_to)
-
     await projectService.createTask({
-      milestone_id: Number.isNaN(numericMilestone) ? form.milestone_id : numericMilestone,
+      milestoneId: Number(form.milestoneId),
       title: form.title.trim(),
       description: form.description.trim(),
       deadline: form.deadline,
       status: 'pending',
-      assigned_to: Number.isNaN(numericAssignee) ? form.assigned_to : numericAssignee
+      assignedToId: Number(form.assignedToId)
     })
 
     router.push(`/projects/${props.id}`)
@@ -143,9 +138,9 @@ onMounted(async () => {
 
     const queryMilestone = route.query.milestoneId
     if (typeof queryMilestone === 'string' && queryMilestone) {
-      form.milestone_id = queryMilestone
+      form.milestoneId = queryMilestone
     } else if (fetchedMilestones.length > 0) {
-      form.milestone_id = String(fetchedMilestones[0].id)
+      form.milestoneId = String(fetchedMilestones[0].id)
     }
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : 'Failed to load project info'
@@ -188,15 +183,15 @@ onMounted(async () => {
       </div>
 
       <form @submit.prevent="handleSubmit" novalidate>
-        <div class="form-group" :class="{ 'has-error': errors.milestone_id }">
+        <div class="form-group" :class="{ 'has-error': errors.milestoneId }">
           <label for="milestone">Milestone <span class="required">*</span></label>
-          <select id="milestone" v-model="form.milestone_id">
+          <select id="milestone" v-model="form.milestoneId">
             <option value="" disabled>Select milestone</option>
             <option v-for="m in milestones" :key="m.id" :value="String(m.id)">
               {{ m.name }}
             </option>
           </select>
-          <span v-if="errors.milestone_id" class="error-msg">{{ errors.milestone_id }}</span>
+          <span v-if="errors.milestoneId" class="error-msg">{{ errors.milestoneId }}</span>
         </div>
 
         <div class="form-group" :class="{ 'has-error': errors.title }">
@@ -210,19 +205,19 @@ onMounted(async () => {
           <span v-if="errors.title" class="error-msg">{{ errors.title }}</span>
         </div>
 
-        <div class="form-group" :class="{ 'has-error': errors.assigned_to }">
-          <label for="assigned_to">Member Assigned <span class="required">*</span></label>
-          <select id="assigned_to" v-model="form.assigned_to">
+        <div class="form-group" :class="{ 'has-error': errors.assignedToId }">
+          <label for="assignedToId">Member Assigned <span class="required">*</span></label>
+          <select id="assignedToId" v-model="form.assignedToId">
             <option value="" disabled>Select team member</option>
             <option
               v-for="user in assignableUsers"
               :key="user.id"
-              :value="String(user.user_id ?? user.id)"
+              :value="String(user.id)"
             >
               {{ user.name }} ({{ user.email }})
             </option>
           </select>
-          <span v-if="errors.assigned_to" class="error-msg">{{ errors.assigned_to }}</span>
+          <span v-if="errors.assignedToId" class="error-msg">{{ errors.assignedToId }}</span>
         </div>
 
         <div class="form-group" :class="{ 'has-error': errors.description }">

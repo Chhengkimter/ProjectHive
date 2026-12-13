@@ -1,12 +1,23 @@
 import { createApp } from 'vue'
+import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { setUnauthorizedHandler } from './services/apiClient'
+import { useAuthStore } from './stores/authStore'
 import './style.css'
 
 const app = createApp(App)
-import { createPinia } from 'pinia'
+const pinia = createPinia()
 
+app.use(pinia)
 app.use(router)
-app.use(createPinia())
+
+setUnauthorizedHandler(() => {
+  const authStore = useAuthStore(pinia)
+  authStore.clearSession()
+  if (router.currentRoute.value.name !== 'login') {
+    router.push({ name: 'login' })
+  }
+})
 
 app.mount('#app')

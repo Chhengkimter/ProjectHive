@@ -2,16 +2,17 @@
 import { onMounted, ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useProjectStore } from '../stores/projectStore'
+import { useAuthStore } from '../stores/authStore'
+import { formatDate } from '../utils/date'
 import { useModalLock } from '../utils/modalLock'
 import type { Project } from '../types/project'
 import projectIcon from '../assets/icons/project.png'
 import taskIcon from '../assets/icons/task.png'
 
 const projectStore = useProjectStore()
-const currentUser = ref({
-  name: 'Kimter',
-  id: 1
-})
+const authStore = useAuthStore()
+const currentUserId = computed(() => authStore.user?.id ?? null)
+const currentUserName = computed(() => authStore.user?.name ?? 'User')
 
 const projectToDelete = ref<Project | null>(null)
 const isDeleting = ref(false)
@@ -24,30 +25,33 @@ useModalLock(isDeleteModalOpen, () => {
   }
 })
 
-const myProjects = computed(() =>
-  projectStore.projects.filter((project) => {
-    if (String(project.created_by) === String(currentUser.value.id)) {
+const myProjects = computed(() => {
+  if (currentUserId.value === null) return []
+  return projectStore.projects.filter((project) => {
+    if (authStore.user?.isAdmin) return true
+    if (project.createdById === currentUserId.value) {
       return true
     }
     return projectStore.memberships.some(
       (m) =>
-        String(m.project_id) === String(project.id) &&
-        String(m.user_id) === String(currentUser.value.id) &&
+        m.projectId === project.id &&
+        m.userId === currentUserId.value &&
         m.status === 'accepted'
     )
   })
-)
+})
 
 function getProjectRole(project: Project): string {
-  if (project.role) return project.role
-  if (String(project.created_by) === String(currentUser.value.id)) return 'Leader'
   const memberRecord = projectStore.memberships.find(
     (m) =>
-      String(m.project_id) === String(project.id) &&
-      String(m.user_id) === String(currentUser.value.id) &&
+      m.projectId === project.id &&
+      m.userId === currentUserId.value &&
       m.status === 'accepted'
   )
-  if (memberRecord && memberRecord.role.toLowerCase() === 'leader') {
+  if (memberRecord) {
+    return memberRecord.role === 'leader' ? 'Leader' : 'Member'
+  }
+  if (project.createdById === currentUserId.value || authStore.user?.isAdmin) {
     return 'Leader'
   }
   return 'Member'
@@ -91,7 +95,7 @@ onMounted(() => {
 
     <div v-else-if="myProjects.length === 0" class="state-empty">
       <div class="card">
-        <h2>🌲 Welcome to ProjectHive, {{ currentUser.name }}!</h2>
+        <h2>🌲 Welcome to ProjectHive, {{ currentUserName }}!</h2>
         <p>
           A little cozy workspace to manage group projects, divide tasks into milestones,
           and collaborate smoothly with your team.
@@ -125,7 +129,7 @@ onMounted(() => {
         <p>{{ project.description }}</p>
 
         <div class="project-card-footer">
-          <span class="timeline">{{ project.start_date }} - {{ project.end_date }}</span>
+          <span class="timeline">{{ formatDate(project.startDate) }} - {{ formatDate(project.endDate) }}</span>
           <div class="card-footer-actions">
             <RouterLink :to="`/projects/${project.id}`" class="view-link">
               View

@@ -2,10 +2,11 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useProjectStore } from '../stores/projectStore'
+import { useAuthStore } from '../stores/authStore'
 import { projectService } from '../services/projectService'
-import { getTodayDateString, isPastDate } from '../utils/date'
+import { formatDate, getTodayDateString, isPastDate } from '../utils/date'
 import type { Milestone } from '../types/milestone'
-import type { Task } from '../types/task'
+import { formatTaskStatus, type Task } from '../types/task'
 import type { User } from '../types/user'
 import type { ProjectMember } from '../types/projectMember'
 
@@ -15,6 +16,18 @@ const props = defineProps<{
 
 const router = useRouter()
 const projectStore = useProjectStore()
+const authStore = useAuthStore()
+
+const isProjectLeader = computed(() => {
+  const user = authStore.user
+  if (!user) return false
+  if (user.isAdmin) return true
+  const membership = projectMembers.value.find(
+    (m) => m.userId === user.id && m.status === 'accepted'
+  )
+  if (membership) return membership.role === 'leader'
+  return projectStore.currentProject?.createdById === user.id
+})
 
 const milestones = ref<Milestone[]>([])
 const tasks = ref<Task[]>([])
@@ -50,19 +63,19 @@ const todayDate = computed(() => getTodayDateString())
 const milestoneForm = reactive({
   name: '',
   description: '',
-  start_date: '',
-  end_date: ''
+  startDate: '',
+  endDate: ''
 })
 
 const milestoneErrors = reactive({
   name: '',
-  start_date: '',
-  end_date: ''
+  startDate: '',
+  endDate: ''
 })
 
 const minMilestoneEndDate = computed(() => {
-  if (milestoneForm.start_date && milestoneForm.start_date > todayDate.value) {
-    return milestoneForm.start_date
+  if (milestoneForm.startDate && milestoneForm.startDate > todayDate.value) {
+    return milestoneForm.startDate
   }
   return todayDate.value
 })
@@ -73,14 +86,12 @@ const invitableUsers = computed(() => {
   const existingIds = new Set(
     projectMembers.value
       .filter((m) => m.status === 'accepted' || m.status === 'pending')
-      .map((m) => String(m.user_id))
+      .map((m) => m.userId)
   )
-  if (projectStore.currentProject?.created_by) {
-    existingIds.add(String(projectStore.currentProject.created_by))
+  if (projectStore.currentProject?.createdById) {
+    existingIds.add(projectStore.currentProject.createdById)
   }
-  return users.value.filter(
-    (u) => !existingIds.has(String(u.id)) && !existingIds.has(String(u.user_id))
-  )
+  return users.value.filter((u) => !existingIds.has(u.id))
 })
 
 const filteredInvitableUsers = computed(() => {
@@ -109,18 +120,13 @@ const acceptedTeamList = computed<DisplayMemberItem[]>(() => {
   const list: DisplayMemberItem[] = projectMembers.value
     .filter((m) => m.status === 'accepted')
     .map((m) => {
-      const u = users.value.find(
-        (usr) =>
-          String(usr.id) === String(m.user_id) ||
-          String(usr.user_id) === String(m.user_id)
-      )
+      const u = users.value.find((usr) => usr.id === m.userId)
       const isLeader =
-        m.role.toLowerCase() === 'leader' ||
-        String(m.user_id) === String(projectStore.currentProject?.created_by)
+        m.role === 'leader' || m.userId === projectStore.currentProject?.createdById
       return {
         id: String(m.id),
-        userId: String(m.user_id),
-        name: u ? u.name : `User #${m.user_id}`,
+        userId: String(m.userId),
+        name: u ? u.name : `User #${m.userId}`,
         email: u ? u.email : '',
         role: isLeader ? 'leader' : m.role,
         status: 'accepted',
@@ -128,13 +134,9 @@ const acceptedTeamList = computed<DisplayMemberItem[]>(() => {
       }
     })
 
-  const creatorId = projectStore.currentProject?.created_by
+  const creatorId = projectStore.currentProject?.createdById
   if (creatorId && !list.some((item) => item.userId === String(creatorId))) {
-    const creator = users.value.find(
-      (usr) =>
-        String(usr.id) === String(creatorId) ||
-        String(usr.user_id) === String(creatorId)
-    )
+    const creator = users.value.find((usr) => usr.id === creatorId)
     list.unshift({
       id: `leader-${creatorId}`,
       userId: String(creatorId),
@@ -157,15 +159,11 @@ const outgoingInviteList = computed<DisplayMemberItem[]>(() => {
   return projectMembers.value
     .filter((m) => m.status === 'pending')
     .map((m) => {
-      const u = users.value.find(
-        (usr) =>
-          String(usr.id) === String(m.user_id) ||
-          String(usr.user_id) === String(m.user_id)
-      )
+      const u = users.value.find((usr) => usr.id === m.userId)
       return {
         id: String(m.id),
-        userId: String(m.user_id),
-        name: u ? u.name : `User #${m.user_id}`,
+        userId: String(m.userId),
+        name: u ? u.name : `User #${m.userId}`,
         email: u ? u.email : '',
         role: m.role,
         status: 'pending',
@@ -309,29 +307,21 @@ async function loadProjectData() {
   }
 }
 
-function getAssigneeName(userId?: number | string): string {
+function getAssigneeName(userId?: number | null): string {
   if (!userId) return 'Unassigned'
-  const user = users.value.find(
-    (u) => String(u.id) === String(userId) || String(u.user_id) === String(userId)
-  )
+  const user = users.value.find((u) => u.id === userId)
   return user ? user.name : `Member #${userId}`
 }
 
 function getTasksForMilestone(milestone: Milestone): Task[] {
-  return tasks.value.filter(
-    (t) =>
-      String(t.milestone_id) === String(milestone.id) ||
-      (milestone.milestone_id !== undefined &&
-        String(t.milestone_id) === String(milestone.milestone_id))
-  )
+  return tasks.value.filter((t) => t.milestoneId === milestone.id)
 }
 
 function getStatusClass(status: string): string {
-  const normalized = status.toLowerCase().trim()
-  if (normalized === 'complete') {
+  if (status === 'complete') {
     return 'status-complete'
   }
-  if (normalized === 'in progress') {
+  if (status === 'in_progress') {
     return 'status-in-progress'
   }
   return 'status-pending'
@@ -341,18 +331,14 @@ async function handleInviteUser(user: User) {
   inviteError.value = ''
   inviteSuccess.value = ''
 
-  const targetUserId = String(user.user_id ?? user.id)
+  const targetUserId = String(user.id)
   invitingUserId.value = targetUserId
 
   try {
-    const numericProject = Number(props.id)
-    const numericUser = Number(targetUserId)
     const created = await projectService.createProjectMember({
-      project_id: Number.isNaN(numericProject) ? props.id : numericProject,
-      user_id: Number.isNaN(numericUser) ? targetUserId : numericUser,
-      role: 'member',
-      status: 'pending',
-      joined_at: null
+      projectId: Number(props.id),
+      userId: user.id,
+      role: 'member'
     })
     projectMembers.value.push(created)
     inviteSuccess.value = `Invitation sent to ${user.name}!`
@@ -412,12 +398,8 @@ async function executeConfirmDelete() {
     if (target.kind === 'milestone') {
       const ms = target.milestone
       await projectService.deleteMilestone(ms.id)
-      milestones.value = milestones.value.filter((m) => String(m.id) !== String(ms.id))
-      tasks.value = tasks.value.filter(
-        (t) =>
-          String(t.milestone_id) !== String(ms.id) &&
-          (ms.milestone_id === undefined || String(t.milestone_id) !== String(ms.milestone_id))
-      )
+      milestones.value = milestones.value.filter((m) => m.id !== ms.id)
+      tasks.value = tasks.value.filter((t) => t.milestoneId !== ms.id)
       confirmTarget.value = null
       return
     }
@@ -425,7 +407,7 @@ async function executeConfirmDelete() {
     if (target.kind === 'task') {
       const t = target.task
       await projectService.deleteTask(t.id)
-      tasks.value = tasks.value.filter((item) => String(item.id) !== String(t.id))
+      tasks.value = tasks.value.filter((item) => item.id !== t.id)
       confirmTarget.value = null
       return
     }
@@ -435,26 +417,6 @@ async function executeConfirmDelete() {
       projectMembers.value = projectMembers.value.filter(
         (m) => String(m.id) !== target.memberId
       )
-
-      const milestoneMatchIds = new Set<string>()
-      for (const m of milestones.value) {
-        milestoneMatchIds.add(String(m.id))
-        if (m.milestone_id !== undefined) {
-          milestoneMatchIds.add(String(m.milestone_id))
-        }
-      }
-
-      const memberProjectTasks = tasks.value.filter(
-        (t) =>
-          milestoneMatchIds.has(String(t.milestone_id)) &&
-          String(t.assigned_to) === target.userId &&
-          t.status.toLowerCase().trim() !== 'complete'
-      )
-      for (const t of memberProjectTasks) {
-        const updated = await projectService.updateTask(t.id, { assigned_to: '' })
-        const idx = tasks.value.findIndex((item) => String(item.id) === String(t.id))
-        if (idx !== -1) tasks.value[idx] = updated
-      }
 
       const msg = `Removed ${target.name} from the project team.`
       teamActionNotice.value = msg
@@ -471,33 +433,33 @@ async function executeConfirmDelete() {
 function validateMilestone(): boolean {
   let valid = true
   milestoneErrors.name = ''
-  milestoneErrors.start_date = ''
-  milestoneErrors.end_date = ''
+  milestoneErrors.startDate = ''
+  milestoneErrors.endDate = ''
 
   if (!milestoneForm.name.trim()) {
     milestoneErrors.name = 'Milestone name is required'
     valid = false
   }
 
-  if (!milestoneForm.start_date) {
-    milestoneErrors.start_date = 'Start date is required'
+  if (!milestoneForm.startDate) {
+    milestoneErrors.startDate = 'Start date is required'
     valid = false
-  } else if (isPastDate(milestoneForm.start_date)) {
-    milestoneErrors.start_date = 'Start date cannot be set in the past'
-    valid = false
-  }
-
-  if (!milestoneForm.end_date) {
-    milestoneErrors.end_date = 'End date is required'
-    valid = false
-  } else if (isPastDate(milestoneForm.end_date)) {
-    milestoneErrors.end_date = 'End date cannot be set in the past'
+  } else if (isPastDate(milestoneForm.startDate)) {
+    milestoneErrors.startDate = 'Start date cannot be set in the past'
     valid = false
   }
 
-  if (milestoneForm.start_date && milestoneForm.end_date && !milestoneErrors.end_date) {
-    if (milestoneForm.end_date < milestoneForm.start_date) {
-      milestoneErrors.end_date = 'End date cannot be earlier than start date'
+  if (!milestoneForm.endDate) {
+    milestoneErrors.endDate = 'End date is required'
+    valid = false
+  } else if (isPastDate(milestoneForm.endDate)) {
+    milestoneErrors.endDate = 'End date cannot be set in the past'
+    valid = false
+  }
+
+  if (milestoneForm.startDate && milestoneForm.endDate && !milestoneErrors.endDate) {
+    if (milestoneForm.endDate < milestoneForm.startDate) {
+      milestoneErrors.endDate = 'End date cannot be earlier than start date'
       valid = false
     }
   }
@@ -510,19 +472,18 @@ async function handleCreateMilestone() {
 
   isCreatingMilestone.value = true
   try {
-    const numericProject = Number(props.id)
     const created = await projectService.createMilestone({
-      project_id: Number.isNaN(numericProject) ? props.id : numericProject,
+      projectId: Number(props.id),
       name: milestoneForm.name.trim(),
       description: milestoneForm.description.trim(),
-      start_date: milestoneForm.start_date,
-      end_date: milestoneForm.end_date
+      startDate: milestoneForm.startDate,
+      endDate: milestoneForm.endDate
     })
     milestones.value.push(created)
     milestoneForm.name = ''
     milestoneForm.description = ''
-    milestoneForm.start_date = ''
-    milestoneForm.end_date = ''
+    milestoneForm.startDate = ''
+    milestoneForm.endDate = ''
     showMilestonePanel.value = false
   } catch (err) {
     milestoneErrors.name = err instanceof Error ? err.message : 'Failed to create milestone'
@@ -580,8 +541,8 @@ watch(
             <h1 class="project-detail-title">{{ projectStore.currentProject.name }}</h1>
             <div class="project-dates-badge">
               <span>
-                {{ projectStore.currentProject.start_date || 'N/A' }} –
-                {{ projectStore.currentProject.end_date || 'N/A' }}
+                {{ formatDate(projectStore.currentProject.startDate) }} –
+                {{ formatDate(projectStore.currentProject.endDate) }}
               </span>
             </div>
             <p class="project-detail-desc">{{ projectStore.currentProject.description }}</p>
@@ -596,6 +557,7 @@ watch(
               View Team
             </button>
             <button
+              v-if="isProjectLeader"
               type="button"
               class="btn-secondary-outline"
               @click="openInviteModal"
@@ -603,6 +565,7 @@ watch(
               Invite
             </button>
             <button
+              v-if="isProjectLeader"
               type="button"
               class="btn-danger-outline"
               @click="openConfirmDialog({ kind: 'project' })"
@@ -676,7 +639,7 @@ watch(
                         {{ member.role }}
                       </span>
                       <button
-                        v-if="member.canRemove"
+                        v-if="isProjectLeader && member.canRemove"
                         type="button"
                         class="btn-danger-xs"
                         :disabled="processingMemberId === member.id"
@@ -689,7 +652,7 @@ watch(
                 </div>
               </div>
 
-              <template v-if="outgoingInviteList.length > 0">
+              <template v-if="isProjectLeader && outgoingInviteList.length > 0">
                 <hr class="modal-divider" />
                 <div class="invite-section">
                   <div class="invite-section-label">
@@ -897,7 +860,7 @@ watch(
                       @click="handleInviteUser(u)"
                     >
                       {{
-                        invitingUserId === String(u.user_id ?? u.id)
+                        invitingUserId === String(u.id)
                           ? 'Sending...'
                           : '+ Invite'
                       }}
@@ -975,6 +938,7 @@ watch(
         <div class="milestones-header-bar">
           <h2 class="milestones-section-title">Milestone</h2>
           <button
+            v-if="isProjectLeader"
             type="button"
             class="btn-primary btn-sm"
             @click="showMilestonePanel = !showMilestonePanel"
@@ -983,7 +947,7 @@ watch(
           </button>
         </div>
 
-        <div v-if="showMilestonePanel" class="detail-panel-card">
+        <div v-if="isProjectLeader && showMilestonePanel" class="detail-panel-card">
           <div class="detail-panel-header">
             <h3>Create Milestone</h3>
           </div>
@@ -1012,29 +976,29 @@ watch(
             </div>
 
             <div class="form-row">
-              <div class="form-group" :class="{ 'has-error': milestoneErrors.start_date }">
+              <div class="form-group" :class="{ 'has-error': milestoneErrors.startDate }">
                 <label for="ms-start">Start Date <span class="required">*</span></label>
                 <input
                   id="ms-start"
-                  v-model="milestoneForm.start_date"
+                  v-model="milestoneForm.startDate"
                   type="date"
                   :min="todayDate"
                 />
-                <span v-if="milestoneErrors.start_date" class="error-msg">
-                  {{ milestoneErrors.start_date }}
+                <span v-if="milestoneErrors.startDate" class="error-msg">
+                  {{ milestoneErrors.startDate }}
                 </span>
               </div>
 
-              <div class="form-group" :class="{ 'has-error': milestoneErrors.end_date }">
+              <div class="form-group" :class="{ 'has-error': milestoneErrors.endDate }">
                 <label for="ms-end">End Date <span class="required">*</span></label>
                 <input
                   id="ms-end"
-                  v-model="milestoneForm.end_date"
+                  v-model="milestoneForm.endDate"
                   type="date"
                   :min="minMilestoneEndDate"
                 />
-                <span v-if="milestoneErrors.end_date" class="error-msg">
-                  {{ milestoneErrors.end_date }}
+                <span v-if="milestoneErrors.endDate" class="error-msg">
+                  {{ milestoneErrors.endDate }}
                 </span>
               </div>
             </div>
@@ -1053,6 +1017,7 @@ watch(
         <div v-if="milestones.length === 0" class="empty-box">
           <p>No milestones created for this project yet.</p>
           <button
+            v-if="isProjectLeader"
             type="button"
             class="btn-secondary btn-sm"
             @click="showMilestonePanel = true"
@@ -1066,14 +1031,14 @@ watch(
             <div class="milestone-info">
               <h3 class="milestone-name">{{ milestone.name }}</h3>
               <span class="milestone-dates">
-                {{ milestone.start_date }} – {{ milestone.end_date }}
+                {{ formatDate(milestone.startDate) }} – {{ formatDate(milestone.endDate) }}
               </span>
               <p v-if="milestone.description" class="milestone-desc">
                 {{ milestone.description }}
               </p>
             </div>
 
-            <div class="milestone-actions">
+            <div v-if="isProjectLeader" class="milestone-actions">
               <RouterLink
                 :to="`/projects/${props.id}/tasks/new?milestoneId=${milestone.id}`"
                 class="btn-secondary btn-sm"
@@ -1098,7 +1063,7 @@ watch(
                   <th>Assigned Member</th>
                   <th>Deadline</th>
                   <th>Status</th>
-                  <th class="task-action-col">Action</th>
+                  <th v-if="isProjectLeader" class="task-action-col">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -1114,18 +1079,18 @@ watch(
                   <td>
                     <span class="task-assignee-cell">
                       <span class="task-assignee-avatar">👤</span>
-                      <span>{{ getAssigneeName(task.assigned_to) }}</span>
+                      <span>{{ getAssigneeName(task.assignedToId) }}</span>
                     </span>
                   </td>
                   <td class="task-deadline-cell">
-                    {{ task.deadline }}
+                    {{ formatDate(task.deadline) }}
                   </td>
                   <td>
                     <span class="status-pill" :class="getStatusClass(task.status)">
-                      {{ task.status }}
+                      {{ formatTaskStatus(task.status) }}
                     </span>
                   </td>
-                  <td class="task-action-cell">
+                  <td v-if="isProjectLeader" class="task-action-cell">
                     <button
                       type="button"
                       class="btn-danger-xs"
