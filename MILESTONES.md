@@ -63,16 +63,19 @@ I chose a many-to-many (N-N) relationship between `User` and `Project`, modeled 
 ## M3: Integrated App (Week 9)
 
 ### Checklist
-- [ ] Frontend calls the real API; the mock is gone
-- [ ] Registration, login, logout; passwords hashed
-- [ ] Guards on the API for authentication, roles and ownership
-- [ ] Route guards in Vue; the UI hides what a role cannot do
-- [ ] Security checklist from week 9 run on your app; findings fixed or listed
+- [x] Frontend calls the real API; the mock is gone
+- [x] Registration, login, logout; passwords hashed
+- [x] Guards on the API for authentication, roles and ownership
+- [x] Route guards in Vue; the UI hides what a role cannot do
+- [x] Security checklist from week 9 run on your app; findings fixed or listed
 - [ ] 3-minute demo in the practice session
 
 ### Explain your design
 **Where is the token stored in the browser, and what attack does that choice protect against or expose?**
-*(To be completed during M3 submission)*
+
+I store the JWT in an `httpOnly`, `SameSite=Lax` cookie (`access_token`) set by the NestJS backend, rather than in `localStorage`. Because `httpOnly` cookies cannot be read by `document.cookie` or client-side JavaScript, this protects the token from being stolen if an XSS vulnerability ever occurs. The trade-off is that cookies are automatically attached by the browser on requests, which exposes the app to CSRF attacks; to mitigate that, the cookie uses `SameSite=Lax`, CORS is restricted to `WEB_ORIGIN` with `credentials: true`, and `secure: true` is enabled in production over HTTPS.
+
+*(Security audit details and fixes are documented in [`docs/security-checklist.md`](docs/security-checklist.md).)*
 
 ---
 
