@@ -71,6 +71,21 @@ const canUpdateStatus = computed(() => {
   return task.value?.assignedToId === authStore.user?.id
 })
 
+const acceptedProjectMembers = computed(() => {
+  if (!connectedProject.value) return []
+  const memberIds = new Set(
+    memberships.value
+      .filter((m) => m.projectId === connectedProject.value?.id && m.status === 'accepted')
+      .map((m) => m.userId)
+  )
+  return users.value.filter((u) => memberIds.has(u.id))
+})
+
+const deadlineInputValue = computed(() => {
+  if (!task.value?.deadline) return ''
+  return task.value.deadline.slice(0, 10)
+})
+
 function isOverdue(deadline: string): boolean {
   if (!deadline || task.value?.status === 'complete') return false
   return isPastDate(deadline)
@@ -117,6 +132,40 @@ async function handleStatusChange(event: Event) {
     saveNotice.value = 'Status saved!'
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Failed to update status'
+  } finally {
+    isSaving.value = false
+  }
+}
+
+async function handleDeadlineChange(event: Event) {
+  if (!task.value) return
+  const input = event.target as HTMLInputElement
+  const nextDeadline = input.value
+  if (!nextDeadline) return
+  isSaving.value = true
+  saveNotice.value = null
+  try {
+    task.value = await projectService.updateTask(task.value.id, { deadline: nextDeadline })
+    saveNotice.value = 'Deadline updated!'
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : 'Failed to update deadline'
+  } finally {
+    isSaving.value = false
+  }
+}
+
+async function handleAssigneeChange(event: Event) {
+  if (!task.value) return
+  const select = event.target as HTMLSelectElement
+  const nextAssigneeId = Number(select.value)
+  if (!nextAssigneeId) return
+  isSaving.value = true
+  saveNotice.value = null
+  try {
+    task.value = await projectService.updateTask(task.value.id, { assignedToId: nextAssigneeId })
+    saveNotice.value = 'Assignee updated!'
+  } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : 'Failed to reassign task'
   } finally {
     isSaving.value = false
   }
@@ -244,6 +293,39 @@ watch(
             <option value="in_progress">In Progress</option>
             <option value="complete">Done</option>
           </select>
+        </div>
+
+        <div v-if="isProjectLeader" class="form-group task-deadline-control">
+          <label for="task-deadline-input">Deadline</label>
+          <input
+            id="task-deadline-input"
+            type="date"
+            :value="deadlineInputValue"
+            :disabled="isSaving"
+            @change="handleDeadlineChange"
+          />
+        </div>
+
+        <div v-if="isProjectLeader" class="form-group task-assignee-control">
+          <label for="task-assignee-select">Assigned Member</label>
+          <select
+            id="task-assignee-select"
+            :value="task.assignedToId ?? ''"
+            :disabled="isSaving || task.status === 'complete'"
+            @change="handleAssigneeChange"
+          >
+            <option value="" disabled>Select a member</option>
+            <option
+              v-for="member in acceptedProjectMembers"
+              :key="member.id"
+              :value="member.id"
+            >
+              {{ member.name }} ({{ member.email }})
+            </option>
+          </select>
+          <p v-if="task.status === 'complete'" class="sub-hint">
+            Completed tasks cannot be reassigned.
+          </p>
         </div>
 
         <div class="form-group task-upload-control">

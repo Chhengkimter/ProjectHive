@@ -39,6 +39,65 @@ const errorMessage = ref<string | null>(null)
 const showTeamModal = ref(false)
 const showInviteModal = ref(false)
 const showMilestonePanel = ref(false)
+const showEditProjectModal = ref(false)
+const isUpdatingProject = ref(false)
+const editProjectError = ref('')
+
+const editProjectForm = reactive({
+  description: '',
+  scope: '',
+  startDate: '',
+  endDate: ''
+})
+
+function openEditProjectModal() {
+  const proj = projectStore.currentProject
+  if (!proj) return
+  editProjectForm.description = proj.description ?? ''
+  editProjectForm.scope = proj.scope ?? ''
+  editProjectForm.startDate = proj.startDate ? proj.startDate.slice(0, 10) : ''
+  editProjectForm.endDate = proj.endDate ? proj.endDate.slice(0, 10) : ''
+  editProjectError.value = ''
+  showEditProjectModal.value = true
+}
+
+function closeEditProjectModal() {
+  if (!isUpdatingProject.value) {
+    showEditProjectModal.value = false
+  }
+}
+
+async function handleSaveProjectEdit() {
+  const proj = projectStore.currentProject
+  if (!proj) return
+  editProjectError.value = ''
+
+  if (!editProjectForm.startDate || !editProjectForm.endDate) {
+    editProjectError.value = 'Start date and end date are required.'
+    return
+  }
+  if (editProjectForm.endDate < editProjectForm.startDate) {
+    editProjectError.value = 'End date must be on or after start date.'
+    return
+  }
+
+  isUpdatingProject.value = true
+  try {
+    const updated = await projectService.updateProject(proj.id, {
+      description: editProjectForm.description.trim(),
+      scope: editProjectForm.scope.trim(),
+      startDate: editProjectForm.startDate,
+      endDate: editProjectForm.endDate
+    })
+    projectStore.currentProject = { ...proj, ...updated }
+    showEditProjectModal.value = false
+  } catch (err) {
+    editProjectError.value =
+      err instanceof Error ? err.message : 'Failed to update project.'
+  } finally {
+    isUpdatingProject.value = false
+  }
+}
 
 const inviteSearchQuery = ref('')
 const inviteError = ref('')
@@ -567,6 +626,14 @@ watch(
             <button
               v-if="isProjectLeader"
               type="button"
+              class="btn-secondary-outline"
+              @click="openEditProjectModal"
+            >
+              Edit Project
+            </button>
+            <button
+              v-if="isProjectLeader"
+              type="button"
               class="btn-danger-outline"
               @click="openConfirmDialog({ kind: 'project' })"
             >
@@ -583,6 +650,100 @@ watch(
           <p class="scope-text">{{ projectStore.currentProject.scope }}</p>
         </div>
       </section>
+
+      <!-- Edit Project Pop-up Modal -->
+      <Teleport to="body">
+        <div
+          v-if="showEditProjectModal && projectStore.currentProject"
+          class="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-project-modal-title"
+          @click.self="closeEditProjectModal"
+          @wheel.self.prevent
+          @touchmove.self.prevent
+        >
+          <div class="modal-card">
+            <div class="modal-header">
+              <div class="modal-title-group">
+                <h3 id="edit-project-modal-title">Edit Project</h3>
+              </div>
+              <button
+                type="button"
+                class="modal-close-btn"
+                aria-label="Close edit project pop-up"
+                :disabled="isUpdatingProject"
+                @click="closeEditProjectModal"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form class="modal-body" @submit.prevent="handleSaveProjectEdit">
+              <p v-if="editProjectError" class="error-msg">{{ editProjectError }}</p>
+
+              <div class="form-group">
+                <label for="edit-project-desc">Description</label>
+                <textarea
+                  id="edit-project-desc"
+                  v-model="editProjectForm.description"
+                  rows="3"
+                  placeholder="Describe the project..."
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="edit-project-scope">Scope</label>
+                <textarea
+                  id="edit-project-scope"
+                  v-model="editProjectForm.scope"
+                  rows="3"
+                  placeholder="Define what is in scope..."
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="edit-project-start">Start Date</label>
+                <input
+                  id="edit-project-start"
+                  v-model="editProjectForm.startDate"
+                  type="date"
+                  required
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="edit-project-end">End Date</label>
+                <input
+                  id="edit-project-end"
+                  v-model="editProjectForm.endDate"
+                  type="date"
+                  :min="editProjectForm.startDate"
+                  required
+                />
+              </div>
+
+              <div class="modal-footer">
+                <button
+                  type="button"
+                  class="btn-secondary-outline btn-sm"
+                  :disabled="isUpdatingProject"
+                  @click="closeEditProjectModal"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="btn-primary btn-sm"
+                  :disabled="isUpdatingProject"
+                >
+                  {{ isUpdatingProject ? 'Saving...' : 'Save Changes' }}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </Teleport>
 
       <!-- View Team Pop-up Modal -->
       <Teleport to="body">
