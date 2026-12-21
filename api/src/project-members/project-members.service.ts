@@ -95,8 +95,18 @@ export class ProjectMembersService {
       },
     });
     if (existing) {
+      if (existing.status === 'rejected') {
+        return this.prisma.projectMember.update({
+          where: { id: existing.id },
+          data: {
+            role: dto.role ?? 'member',
+            status: 'pending',
+            joinedAt: null,
+          },
+        });
+      }
       throw new ConflictException(
-        `User ${dto.userId} is already in project ${dto.projectId}`,
+        `User ${dto.userId} is already in project ${dto.projectId} or has a pending invitation`,
       );
     }
 
