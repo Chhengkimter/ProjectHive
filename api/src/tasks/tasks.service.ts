@@ -152,6 +152,14 @@ export class TasksService {
     }
 
     if (dto.assignedToId !== undefined) {
+      if (
+        existing.status === 'complete' &&
+        dto.assignedToId !== existing.assignedToId
+      ) {
+        throw new BadRequestException(
+          'Cannot reassign a task after it is complete',
+        );
+      }
       const assignee = await this.prisma.user.findUnique({
         where: { id: dto.assignedToId },
       });
