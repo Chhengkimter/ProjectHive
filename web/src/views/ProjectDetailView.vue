@@ -9,6 +9,7 @@ import type { Milestone } from '../types/milestone'
 import { formatTaskStatus, type Task } from '../types/task'
 import type { User } from '../types/user'
 import type { ProjectMember } from '../types/projectMember'
+import type { Attachment } from '../types/attachment'
 
 const props = defineProps<{
   id: string
@@ -33,7 +34,57 @@ const milestones = ref<Milestone[]>([])
 const tasks = ref<Task[]>([])
 const users = ref<User[]>([])
 const projectMembers = ref<ProjectMember[]>([])
+const attachments = ref<Attachment[]>([])
+const isUploadingFile = ref(false)
+const fileUploadError = ref('')
 const isLoading = ref<boolean>(true)
+
+const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function canDeleteAttachment(attachment: Attachment): boolean {
+  if (isProjectLeader.value) return true
+  return attachment.uploadedById === authStore.user?.id
+}
+
+async function handleFileUpload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  fileUploadError.value = ''
+
+  if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+    fileUploadError.value = 'File is too large. Maximum size is 10 MB.'
+    input.value = ''
+    return
+  }
+
+  isUploadingFile.value = true
+  try {
+    const uploaded = await projectService.uploadProjectAttachment(props.id, file)
+    attachments.value.unshift(uploaded)
+  } catch (err) {
+    fileUploadError.value = err instanceof Error ? err.message : 'Failed to upload file.'
+  } finally {
+    isUploadingFile.value = false
+    input.value = ''
+  }
+}
+
+async function handleDeleteAttachment(attachment: Attachment) {
+  fileUploadError.value = ''
+  try {
+    await projectService.deleteAttachment(attachment.id)
+    attachments.value = attachments.value.filter((a) => a.id !== attachment.id)
+  } catch (err) {
+    fileUploadError.value = err instanceof Error ? err.message : 'Failed to delete file.'
+  }
+}
 const errorMessage = ref<string | null>(null)
 
 const showTeamModal = ref(false)
@@ -353,6 +404,7 @@ async function loadProjectData() {
       projectService.getUsers(),
       projectService.getProjectMembers(props.id)
     ])
+    attachments.value = await projectService.getProjectAttachments(props.id).catch(() => [])
 
     milestones.value = fetchedMilestones
     tasks.value = fetchedTasks
@@ -1267,6 +1319,70 @@ watch(
             <div v-else class="empty-tasks">
               No tasks in this milestone yet :D
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="milestones-container">
+        <div class="milestones-header-bar">
+          <h2 class="milestones-section-title">📎 Project Files</h2>
+          <label class="btn-secondary-outline" :style="{ cursor: isUploadingFile ? 'wait' : 'pointer' }">
+            {{ isUploadingFile ? 'Uploading...' : 'Upload File' }}
+            <input
+              type="file"
+              style="display: none"
+              :disabled="isUploadingFile"
+              @change="handleFileUpload"
+            />
+          </label>
+        </div>
+
+        <p v-if="fileUploadError" class="error-msg">{{ fileUploadError }}</p>
+
+        <div class="milestone-card">
+          <table v-if="attachments.length > 0" class="task-table">
+            <thead>
+              <tr>
+                <th>File Name</th>
+                <th>Size</th>
+                <th>Uploaded By</th>
+                <th>Date</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="file in attachments" :key="file.id">
+                <td class="task-title-cell">{{ file.fileName }}</td>
+                <td>{{ formatFileSize(file.size) }}</td>
+                <td>{{ file.uploadedBy?.name ?? `User #${file.uploadedById}` }}</td>
+                <td class="task-deadline-cell">{{ formatDate(file.uploadedAt) }}</td>
+                <td class="task-action-cell">
+                  <div style="display: inline-flex; align-items: center; gap: 8px;">
+                    <a
+                      :href="projectService.getAttachmentDownloadUrl(file.id)"
+                      class="btn-secondary-outline btn-xs"
+                      style="text-decoration: none; padding: 4px 10px; font-size: 0.78rem; line-height: 1.2;"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Download
+                    </a>
+                    <button
+                      v-if="canDeleteAttachment(file)"
+                      type="button"
+                      class="btn-danger-xs"
+                      @click="handleDeleteAttachment(file)"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div v-else class="empty-tasks">
+            No files uploaded for this project yet (max 10 MB).
           </div>
         </div>
       </section>

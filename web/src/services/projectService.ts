@@ -4,6 +4,7 @@ import type { Milestone } from '../types/milestone'
 import type { Task, TaskStatus } from '../types/task'
 import type { User } from '../types/user'
 import type { InvitationStatus, MemberRole, ProjectMember } from '../types/projectMember'
+import type { Attachment } from '../types/attachment'
 
 export interface CreateProjectInput {
   name: string
@@ -179,6 +180,45 @@ export const projectService = {
 
   deleteProjectMember(id: string | number): Promise<void> {
     return apiRequest<void>(`/project-members/${id}`, {
+      method: 'DELETE'
+    })
+  },
+
+  getProjectAttachments(projectId: string | number): Promise<Attachment[]> {
+    return apiRequest<Attachment[]>(`/projects/${projectId}/attachments`)
+  },
+
+  async uploadProjectAttachment(projectId: string | number, file: File): Promise<Attachment> {
+    const formData = new FormData()
+    formData.append('file', file)
+    const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
+    const res = await fetch(`${baseUrl}/projects/${projectId}/attachments`, {
+      method: 'POST',
+      credentials: 'include',
+      body: formData
+    })
+    if (!res.ok) {
+      let message = `Upload failed (${res.status})`
+      try {
+        const err = await res.json()
+        if (err?.message) {
+          message = Array.isArray(err.message) ? err.message.join(', ') : String(err.message)
+        }
+      } catch {
+        // Keep default message
+      }
+      throw new Error(message)
+    }
+    return res.json() as Promise<Attachment>
+  },
+
+  getAttachmentDownloadUrl(attachmentId: number): string {
+    const baseUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
+    return `${baseUrl}/attachments/${attachmentId}/download`
+  },
+
+  deleteAttachment(attachmentId: number): Promise<void> {
+    return apiRequest<void>(`/attachments/${attachmentId}`, {
       method: 'DELETE'
     })
   }

@@ -44,3 +44,4 @@ Thumbs.db
 *.sqlite-journal
 *.db
 api/src/generated/prisma
+api/uploads/

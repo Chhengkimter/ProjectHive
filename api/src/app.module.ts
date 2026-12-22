@@ -6,6 +6,7 @@ import { MilestonesModule } from './milestones/milestones.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
 import { UsersModule } from './users/users.module.js';
 import { ProjectMembersModule } from './project-members/project-members.module.js';
+import { AttachmentsModule } from './attachments/attachments.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ProjectMembersModule } from './project-members/project-members.module.j
     TasksModule,
     UsersModule,
     ProjectMembersModule,
+    AttachmentsModule,
   ],
 })
 export class AppModule {}

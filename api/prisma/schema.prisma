@@ -33,6 +33,7 @@ model User {
   createdProjects Project[]       @relation("ProjectCreator")
   memberships     ProjectMember[]
   assignedTasks   Task[]          @relation("TaskAssignee")
+  attachments     Attachment[]    @relation("AttachmentUploader")
 }
 
 model Project {
@@ -46,6 +47,7 @@ model Project {
   createdBy   User            @relation("ProjectCreator", fields: [createdById], references: [id])
   members     ProjectMember[]
   milestones  Milestone[]
+  attachments Attachment[]
 
   @@index([createdById])
 }
@@ -91,4 +93,20 @@ model Task {
 
   @@index([milestoneId])
   @@index([assignedToId])
+}
+
+model Attachment {
+  id           Int      @id @default(autoincrement())
+  projectId    Int
+  uploadedById Int
+  fileName     String   @db.VarChar(255)
+  filePath     String   @db.VarChar(500)
+  mimeType     String   @db.VarChar(120)
+  size         Int
+  uploadedAt   DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedBy   User     @relation("AttachmentUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([uploadedById])
 }

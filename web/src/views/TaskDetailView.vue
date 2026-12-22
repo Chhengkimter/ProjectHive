@@ -327,11 +327,6 @@ watch(
             Completed tasks cannot be reassigned.
           </p>
         </div>
-
-        <div class="form-group task-upload-control">
-          <label>Media Attachment <span class="optional-tag">(M4 stretch feature)</span></label>
-          <p class="sub-hint">File attachments will be enabled in Milestone 4.</p>
-        </div>
       </div>
 
       <p v-if="saveNotice" class="save-feedback">{{ saveNotice }}</p>
