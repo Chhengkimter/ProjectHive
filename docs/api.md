@@ -1,6 +1,7 @@
 # ProjectHive — API Contract
 
-Base URL: `http://localhost:3000`
+Base URL: `http://localhost:3000`  
+Interactive Swagger UI: `http://localhost:3000/api/docs` (OpenAPI JSON: `/api/docs-json`)
 
 ## Endpoints
 
@@ -62,6 +63,17 @@ JWT tokens are issued in an `httpOnly`, `SameSite=Lax` cookie (`access_token`).
 | POST | `/project-members` | project leader | `{ projectId, userId, role? }` | 201 `ProjectMember` | 400, 401, 403, 404, 409 |
 | PATCH | `/project-members/:id` | invited user, leader | `{ status?, role? }` | 200 `ProjectMember` | 400, 401, 403, 404 |
 | DELETE | `/project-members/:id` | project leader, self | - | 204 | 400, 401, 403, 404 |
+
+### Attachments (File Upload)
+
+Multipart uploads (`file` field), max **10 MB**, allowed types: PDF, images (`png`, `jpg`, `jpeg`, `gif`, `webp`), Office docs (`doc`, `docx`, `ppt`, `pptx`, `xls`, `xlsx`), `txt`, `csv`, and `zip`.
+
+| Method | Path | Who can call | Request body | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/projects/:projectId/attachments` | project member, leader | - | 200 `Attachment[]` | 400, 401, 403, 404 |
+| POST | `/projects/:projectId/attachments` | project member, leader | `multipart/form-data` (`file`) | 201 `Attachment` | 400, 401, 403, 404 |
+| GET | `/attachments/:id/download` | project member, leader | - | 200 file stream (`Content-Disposition: attachment`) | 400, 401, 403, 404 |
+| DELETE | `/attachments/:id` | uploader, project leader | - | 204 | 400, 401, 403, 404 |
 
 ## Error format (all endpoints)
 

@@ -82,14 +82,15 @@ I store the JWT in an `httpOnly`, `SameSite=Lax` cookie (`access_token`) set by 
 ## M4: Feature Complete (Week 12)
 
 ### Checklist
-- [ ] Every MVP user story works end to end
-- [ ] Stretch feature implemented
-- [ ] Unit tests for core services; e2e tests for the main endpoints; all green
-- [ ] Swagger documentation available
+- [x] Every MVP user story works end to end
+- [x] Stretch feature implemented
+- [x] Unit tests for core services; e2e tests for the main endpoints; all green
+- [x] Swagger documentation available
 
 ### Explain your design
 **Pick one test. What bug would it catch?**
-*(To be completed during M4 submission)*
+
+I pick `forbids member from editing leader-only fields like title or deadline` in `api/src/tasks/tasks.service.spec.ts` (also verified over HTTP in `api/test/app.e2e-spec.ts`). It would catch an authorization bug where `TasksService.update()` checks only that the caller is the assigned member and forgets to block edits to leader-only fields (`title`, `description`, `deadline`, `assignedToId`). Even though the Vue frontend hides those inputs from regular members, anyone calling `PATCH /tasks/:id` directly could otherwise change their own deadline or rewrite task requirements without that server-side check.
 
 ---
 

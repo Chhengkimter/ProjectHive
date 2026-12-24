@@ -8,6 +8,8 @@ erDiagram
   Project ||--o{ Milestone : "divides into"
   Milestone ||--o{ Task : "contains"
   User ||--o{ Task : "assigned to"
+  Project ||--o{ Attachment : "stores"
+  User ||--o{ Attachment : "uploads"
 
   User {
     int id PK
@@ -54,6 +56,17 @@ erDiagram
     datetime deadline
     enum status "pending | in_progress | complete"
   }
+
+  Attachment {
+    int id PK
+    int projectId FK
+    int uploadedById FK
+    string fileName
+    string filePath
+    string mimeType
+    int size
+    datetime uploadedAt
+  }
 ```
 
 ## Relationships
@@ -63,3 +76,5 @@ erDiagram
 - **Project → Milestone (1-N):** One project has many milestones; deleting a project cascades to its milestones.
 - **Milestone → Task (1-N):** One milestone has many tasks; deleting a milestone cascades to its tasks.
 - **User → Task (1-N, optional):** One user can be assigned many tasks; a task can optionally be assigned to one user (`assignedToId`).
+- **Project → Attachment (1-N):** One project can have many uploaded attachments; deleting a project cascades to its attachments.
+- **User → Attachment (1-N):** One user can upload many attachments (`uploadedById`); deleting a user cascades to their attachments.
